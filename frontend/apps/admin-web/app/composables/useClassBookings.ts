@@ -135,10 +135,10 @@ export const useClassBookings = () => {
     }
   }
 
-  /** Returns the balance after a deduction or refund. */
-  const attendClass = async (bookingId: string, attended = true): Promise<ActionResult<{ remainingCounts: number | null }>> => {
+  /** Returns the balance after a deduction or refund. Correcting a recorded attendance needs a reason. */
+  const attendClass = async (bookingId: string, attended = true, reason?: string): Promise<ActionResult<{ remainingCounts: number | null }>> => {
     try {
-      const response = await apiFetch<{ remainingCounts: number | null }>(`/bookings/${bookingId}/attend`, { method: 'POST', body: { attended } })
+      const response = await apiFetch<{ remainingCounts: number | null }>(`/bookings/${bookingId}/attend`, { method: 'POST', body: { attended, reason } })
       return { ok: true, data: { remainingCounts: response.data?.remainingCounts ?? null } }
     } catch (error) {
       return { ok: false, error: apiErrorMessage(error, '點名失敗') }

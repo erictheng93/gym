@@ -11,6 +11,7 @@ import { readSystemSettings } from '../system-settings.js';
 import { assertUnchanged, blocked, netChanges, RevertError, type Change, type RevertContext, type RevertFlow, type RevertFlows } from './core.js';
 import { restoreRows } from './rows.js';
 
+const REVERT_REASON = '由操作紀錄還原';
 const started = (date: string, time: string) => Date.parse(`${date}T${time}+08:00`) <= Date.now();
 const hhmm = (time: string) => time.slice(0, 5);
 const of = (ctx: RevertContext, id: string) => ({ tx: ctx.tx, changes: ctx.changes.filter(row => row.resourceId === id) });
@@ -141,13 +142,15 @@ const undoAttendance: RevertFlow = { async run(ctx) {
           refunded = refund.remainingCounts === null ? 0 : booking!.deductedCounts ?? 1;
         }
         await ctx.tx.update(bookings).set({ bookingStatus: 'CONFIRMED', attendedAt: null, attendanceMethod: null, ...previous,
+          recognizedAmount: null, attendanceCorrectionReason: REVERT_REASON,
           countDeducted: false, deductedCounts: (before.deducted_counts ?? (booking!.countDeducted ? 0 : booking!.deductedCounts)) as number | null,
           updatedAt: new Date() }).where(eq(bookings.id, id));
         await assertCreditStillCovers(ctx, booking!.contractId);
         lines.push(`${row.label}：回到已預約${refunded ? `，退回 ${refunded} 堂` : ''}`);
       } else {
         const attended = prior === 'CONFIRMED' ? after.booking_status !== 'ATTENDED' : prior === 'ATTENDED';
-        const result = await markBookingAttendance(ctx.tx, id, { attended, branchIds: ctx.branchIds, employeeId: ctx.user.employeeId });
+        const result = await markBookingAttendance(ctx.tx, id, { attended, reason: REVERT_REASON, branchIds: ctx.branchIds,
+          employeeId: ctx.user.employeeId });
         if (!result.ok) blocked(`${row.label}：${result.error}`);
         if (prior !== 'CONFIRMED' && Object.keys(previous).length) await ctx.tx.update(bookings).set(previous).where(eq(bookings.id, id));
         lines.push(`${row.label}：更正為${attended ? '出席' : '未到'}${result.remainingCounts === null ? '' : `，合約剩餘 ${result.remainingCounts} 堂`}`);
@@ -194,7 +197,7 @@ const undoPtAttendance: RevertFlow = { async run(ctx) {
     await assertPayrollOpen(ctx, row.session.coachId, row.session.sessionDate);
     const attended = after.status !== 'COMPLETED';
     const result = await recordAttendance(ctx.tx, row.session, attended, readSystemSettings(row.settings).bookingSettings.deductNoShow,
-      new Date(), ctx.user.employeeId ?? undefined, 'MANUAL');
+      new Date(), ctx.user.employeeId ?? undefined, 'MANUAL', REVERT_REASON);
     if (!result.ok) blocked(`${label}：${result.error}`);
     const change = Number(row.session.countDeducted) - Number(result.session.countDeducted);
     lines.push(`${label}：更正為${attended ? '出席' : '未到'}${change > 0 ? '，退回 1 堂' : change < 0 ? '，扣 1 堂' : ''}`);

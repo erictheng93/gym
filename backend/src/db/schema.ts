@@ -39,6 +39,13 @@ export const PAYMENT_TYPE = ['INCOME', 'REFUND'] as const;
 // gateway confirms (webhook) or FAILED when the checkout expires / cannot be created.
 // Staff-entered payments and refunds are COMPLETED. Only COMPLETED rows count as paid.
 export const PAYMENT_RECORD_STATUS = ['PENDING', 'COMPLETED', 'FAILED', 'VOIDED'] as const;
+// Money outside contracts. Contract receipts and refunds live in payments only.
+export const LEDGER_DIRECTION = ['INCOME', 'EXPENSE'] as const;
+export const LEDGER_STATUS = ['PENDING', 'CONFIRMED', 'VOIDED'] as const;
+export const LEDGER_CATEGORY = {
+  INCOME: ['SINGLE_ENTRY', 'VENUE_RENTAL', 'OTHER_INCOME'],
+  EXPENSE: ['MARKETING', 'SUPPLIES', 'UTILITIES', 'MAINTENANCE', 'OTHER_EXPENSE'],
+} as const;
 export const LEAVE_TYPE = ['ANNUAL', 'SICK', 'PERSONAL', 'MATERNITY', 'BEREAVEMENT', 'OTHER'] as const;
 export const LEAVE_STATUS = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const;
 export const LOG_TYPE = ['PAUSE', 'RESUME', 'EXTEND', 'TRANSFER', 'CANCEL', 'CLASS_USED', 'CLASS_REFUND', 'EXPIRE', 'RENEWAL', 'REVERT'] as const;
@@ -352,6 +359,24 @@ export const legacyContractDocuments = pgTable('legacy_contract_documents', {
   check('legacy_contract_documents_link_reason', sql`${table.contractId} IS NULL OR ${table.linkReason} IS NOT NULL`),
 ]);
 
+export const contractReceivables = pgTable('contract_receivables', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  contractId: uuid('contract_id').notNull().references(() => contracts.id),
+  dueDate: date('due_date').notNull(),
+  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
+  writtenOffAmount: decimal('written_off_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  writtenOffReason: varchar('written_off_reason', { length: 500 }),
+  writtenOffAt: timestamp('written_off_at', { withTimezone: true }),
+  writtenOffBy: uuid('written_off_by').references(() => employees.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }),
+}, (table) => [
+  check('contract_receivables_amount_positive', sql`${table.amount} > 0`),
+  check('contract_receivables_written_off_valid', sql`${table.writtenOffAmount} BETWEEN 0 AND ${table.amount}`),
+  index('idx_contract_receivables_contract_due').on(table.contractId, table.dueDate),
+]);
+
 export const contractLogs = pgTable('contract_logs', {
   id: uuid('id').primaryKey().defaultRandom(),
   status: varchar('status', { length: 20 }).default('active'),
@@ -398,6 +423,27 @@ export const payments = pgTable('payments', {
   index('idx_payments_member').on(table.memberId),
   index('idx_payments_branch_date').on(table.branchId, table.paymentDate),
   index('idx_payments_date_type').on(table.paymentDate, table.type),
+]);
+
+export const ledgerEntries = pgTable('ledger_entries', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  direction: varchar('direction', { length: 20 }).notNull().$type<typeof LEDGER_DIRECTION[number]>(),
+  category: varchar('category', { length: 30 }).notNull().$type<typeof LEDGER_CATEGORY[typeof LEDGER_DIRECTION[number]][number]>(),
+  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
+  description: varchar('description', { length: 500 }).notNull(),
+  entryDate: date('entry_date').notNull(),
+  paymentMethod: varchar('payment_method', { length: 20 }).notNull().$type<typeof PAYMENT_METHOD[number]>(),
+  status: varchar('status', { length: 20 }).notNull().default('CONFIRMED').$type<typeof LEDGER_STATUS[number]>(),
+  voidReason: varchar('void_reason', { length: 500 }),
+  createdBy: uuid('created_by').references(() => employees.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }),
+}, (table) => [
+  check('ledger_entries_amount_positive', sql`${table.amount} > 0`),
+  check('ledger_entries_void_reason', sql`(${table.status} = 'VOIDED') = (${table.voidReason} IS NOT NULL)`),
+  index('idx_ledger_entries_branch_date').on(table.branchId, table.entryDate),
 ]);
 
 // =============================================================================
@@ -605,6 +651,8 @@ export const bookings = pgTable('bookings', {
   attendanceMethod: varchar('attendance_method', { length: 10 }).$type<'QR' | 'MANUAL'>(),
   countDeducted: boolean('count_deducted').default(false),
   deductedCounts: integer('deducted_counts'),
+  recognizedAmount: decimal('recognized_amount', { precision: 12, scale: 2 }),
+  attendanceCorrectionReason: varchar('attendance_correction_reason', { length: 500 }),
   // What the member accepted when booking; later changes to the class do not reach it.
   nonCancellable: boolean('non_cancellable').notNull().default(false),
   // Set only when a manager+ booked the member without a valid contract (trial / make-up class).
@@ -615,6 +663,8 @@ export const bookings = pgTable('bookings', {
   index('idx_bookings_member').on(table.memberId, table.bookingStatus),
   index('idx_bookings_session').on(table.sessionId, table.bookingStatus),
   uniqueIndex('uq_member_session').on(table.sessionId, table.memberId),
+  check('bookings_recognized_amount_attended', sql`${table.recognizedAmount} IS NULL
+    OR (${table.bookingStatus} IS NOT DISTINCT FROM 'ATTENDED' AND ${table.recognizedAmount} >= 0)`),
 ]);
 
 // =============================================================================
@@ -1447,6 +1497,8 @@ export const ptSessions = pgTable('pt_sessions', {
   attendedAt: timestamp('attended_at', { withTimezone: true }),
   attendanceCorrectedAt: timestamp('attendance_corrected_at', { withTimezone: true }),
   attendanceMethod: varchar('attendance_method', { length: 10 }).$type<'QR' | 'MANUAL'>(),
+  recognizedAmount: decimal('recognized_amount', { precision: 12, scale: 2 }),
+  attendanceCorrectionReason: varchar('attendance_correction_reason', { length: 500 }),
   cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
   cancelReason: text('cancel_reason'),
   cancelledByType: varchar('cancelled_by_type', { length: 10 }).$type<'MEMBER' | 'COACH' | 'STAFF' | 'SYSTEM'>(),
@@ -1459,6 +1511,8 @@ export const ptSessions = pgTable('pt_sessions', {
   index('idx_pt_sessions_contract').on(table.contractId),
   check('pt_sessions_group_valid', sql`(${table.groupId} IS NULL AND ${table.groupSize} = 1)
     OR (${table.groupId} IS NOT NULL AND ${table.groupSize} BETWEEN 2 AND 4)`),
+  check('pt_sessions_recognized_amount_attended', sql`${table.recognizedAmount} IS NULL
+    OR (${table.status} = 'COMPLETED' AND ${table.recognizedAmount} >= 0)`),
   uniqueIndex('uq_pt_sessions_booked_start').on(table.coachId, table.sessionDate, table.startTime)
     .where(sql`${table.status} = 'BOOKED' AND ${table.groupId} IS NULL`),
   uniqueIndex('uq_pt_sessions_group_member').on(table.groupId, table.memberId)
@@ -1554,7 +1608,8 @@ export const teachingMaterials = pgTable('teaching_materials', {
 // Class Records (detailed session attendance/notes by coach)
 export const classRecords = pgTable('class_records', {
   id: uuid('id').primaryKey().defaultRandom(),
-  bookingId: uuid('booking_id').notNull().references(() => bookings.id, { onDelete: 'cascade' }),
+  bookingId: uuid('booking_id').references(() => bookings.id, { onDelete: 'cascade' }),
+  ptSessionId: uuid('pt_session_id').references(() => ptSessions.id, { onDelete: 'cascade' }),
   coachId: uuid('coach_id').notNull().references(() => employees.id),
   classDate: date('class_date').notNull(),
   warmupContent: text('warmup_content'),
@@ -1569,6 +1624,8 @@ export const classRecords = pgTable('class_records', {
   index('idx_class_records_booking').on(table.bookingId),
   index('idx_class_records_coach').on(table.coachId),
   uniqueIndex('uq_class_record_booking').on(table.bookingId),
+  uniqueIndex('uq_class_record_pt_session').on(table.ptSessionId),
+  check('class_records_one_lesson', sql`num_nonnulls(${table.bookingId}, ${table.ptSessionId}) = 1`),
   check('class_records_member_condition_encrypted', sql`${table.memberCondition} ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$'`),
   check('class_records_coach_notes_encrypted', sql`${table.coachNotes} ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$'`),
 ]);
@@ -1625,6 +1682,10 @@ export const classRecordsRelations = relations(classRecords, ({ one }) => ({
   booking: one(bookings, {
     fields: [classRecords.bookingId],
     references: [bookings.id],
+  }),
+  ptSession: one(ptSessions, {
+    fields: [classRecords.ptSessionId],
+    references: [ptSessions.id],
   }),
   coach: one(employees, {
     fields: [classRecords.coachId],

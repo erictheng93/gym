@@ -167,6 +167,15 @@ describe('useReports', () => {
     expect(lastCall()).toEqual(['/reports/coach-performance', { params: { period: 'quarter', coachId: 'e1', branchId: 'b1' } }])
   })
 
+  it('getLessonRevenueReport drops empty filters and adds the page count', async () => {
+    mockFetchInstance.apiFetch.mockResolvedValue({ success: true, data: { total: 800, rows: [] }, pagination: { totalPages: 3 } })
+
+    const report = await useReports().getLessonRevenueReport({ startDate: '2026-12-01', endDate: '2026-12-30', branchId: '', coachId: 'e1', page: 2 })
+
+    expect(lastCall()).toEqual(['/reports/lesson-revenue', { params: { startDate: '2026-12-01', endDate: '2026-12-30', coachId: 'e1', page: 2 } }])
+    expect(report).toEqual({ total: 800, rows: [], totalPages: 3 })
+  })
+
   describe('downloadReport', () => {
     it('downloads the backend export with cookies and the requested format', async () => {
       const createObjectURL = vi.fn(() => 'blob:x')

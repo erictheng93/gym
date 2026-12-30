@@ -68,8 +68,30 @@ export interface ReportWindow {
 }
 
 /** Reports that have a backend file export (GET /api/reports/<type>/export) */
-export type ExportableReport = 'revenue' | 'member-growth' | 'contract-expiry' | 'member-activity'
+export type ExportableReport = 'revenue' | 'member-growth' | 'contract-expiry' | 'member-activity' | 'lesson-revenue'
 export type ExportFormat = 'csv' | 'xlsx'
+
+/** GET /api/reports/lesson-revenue → data, plus the page count of `rows` */
+export interface LessonRevenueReport {
+  total: number
+  lessons: number
+  byCoach: Array<{ id: string | null; name: string; lessons: number; amount: number }>
+  byBranch: Array<{ id: string; name: string; lessons: number; amount: number }>
+  rows: Array<{
+    id: string
+    date: string
+    startTime: string
+    memberName: string
+    memberCode: string
+    coachName: string
+    branchName: string
+    lessonType: string
+    contractNo: string
+    unitPrice: number
+    amount: number
+  }>
+  totalPages: number
+}
 
 // Branch Performance Report Types
 export interface BranchPerformancePeriod {
@@ -263,6 +285,11 @@ export const useReports = () => {
       body => body as CoachPerformanceReport
     )
 
+  /** 課程認列收入: what attended lessons were worth, by the day and branch they were taught */
+  const getLessonRevenueReport = (window: ReportWindow & { coachId?: string; page?: number } = {}) =>
+    getReport<LessonRevenueReport>('/reports/lesson-revenue', { ...window }, 'getLessonRevenueReport',
+      body => ({ ...body.data, totalPages: body.pagination.totalPages }))
+
   /**
    * Download the file the backend export endpoint generates.
    * Returns false (after showing an error) when the request fails.
@@ -311,6 +338,7 @@ export const useReports = () => {
     getRevenueTrend,
     getBranchPerformanceReport,
     getCoachPerformanceReport,
+    getLessonRevenueReport,
     downloadReport
   }
 }

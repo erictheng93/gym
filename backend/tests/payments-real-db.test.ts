@@ -3,13 +3,14 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import webhookRoutes from '../src/routes/payment-webhooks.js';
-import { db, auditLogs, payments, contracts, contractLogs, members } from '../src/db/index.js';
+import { db, auditLogs, payments, contracts, contractLogs, contractReceivables, members } from '../src/db/index.js';
 import { recalculateContractPayment } from '../src/services/contract-payment.js';
 import { initPaymentService } from '../src/services/payment.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
   getAuthToken,
+  createAuthClient,
   authRequest,
   TEST_TENANT_ID,
   TEST_BRANCH_ID,
@@ -86,6 +87,9 @@ async function createContract(totalAmount: string, status: 'ACTIVE' | 'DRAFT' | 
     totalAmount,
     paidAmount: '0',
     paymentStatus: 'UNPAID',
+    // Signed, so that a full online payment may activate it
+    digitalSignature: crypto.randomUUID(),
+    contractPdf: crypto.randomUUID(),
   });
   createdContractIds.push(id);
   return id;
@@ -135,6 +139,7 @@ describe('Payments (real DB)', () => {
     if (createdContractIds.length === 0) return;
     await db.delete(contractLogs).where(inArray(contractLogs.contractId, createdContractIds));
     await db.delete(payments).where(inArray(payments.contractId, createdContractIds));
+    await db.delete(contractReceivables).where(inArray(contractReceivables.contractId, createdContractIds));
     await db.delete(contracts).where(inArray(contracts.id, createdContractIds));
     createdContractIds.length = 0;
   });
@@ -353,6 +358,44 @@ describe('Payments (real DB)', () => {
     } finally {
       log.mockRestore();
       await db.update(members).set({ status: 'ACTIVE' }).where(member);
+    }
+  });
+
+  it('webhook: credits an unsigned draft without activating it, unless the gym does not require signatures', async () => {
+    const api = createAuthClient(token);
+    const requireSignature = async (requireContractSignature: boolean) =>
+      expect((await api.patch('/api/tenant/settings', { system: { businessSettings: { requireContractSignature } } })).status).toBe(200);
+    const payUnsigned = async () => {
+      const contractId = await createContract('5000.00');
+      await db.update(contracts).set({ contractPdf: null }).where(eq(contracts.id, contractId));
+      const paymentId = await createCheckoutPayment(contractId, '5000.00');
+      expect((await stripeCompleted(paymentId, `cs_${paymentId}`, 5000)).status).toBe(200);
+      expect((await getPayment(paymentId)).status).toBe('COMPLETED');
+      return getContract(contractId);
+    };
+    try {
+      await requireSignature(true);
+      expect(await payUnsigned()).toMatchObject({ status: 'DRAFT', paymentStatus: 'PAID', paidAmount: '5000.00' });
+      await requireSignature(false);
+      expect(await payUnsigned()).toMatchObject({ status: 'ACTIVE', paymentStatus: 'PAID' });
+    } finally {
+      await requireSignature(true);
+    }
+  });
+
+  it('refuses an online payment of money that was written off, before LINE Pay captures it', async () => {
+    const contractId = await createContract('100', 'ACTIVE');
+    const paymentId = await createCheckoutPayment(contractId, '100');
+    await db.insert(contractReceivables).values({ tenantId: TEST_TENANT_ID, contractId, dueDate: localToday(), amount: '100', writtenOffAmount: '40' });
+    const capture = vi.spyOn(globalThis, 'fetch');
+    try {
+      const confirmed = await app.request(`/api/payments/webhook/linepay/confirm?transactionId=1234&orderId=${paymentId}`);
+      expect(confirmed.headers.get('location')).toContain('/payment/error');
+      expect(capture).not.toHaveBeenCalled();
+      expect((await stripeCompleted(paymentId, 'cs_written_off', 100)).status).toBe(500);
+      expect(await getContract(contractId)).toMatchObject({ paidAmount: '0.00' });
+    } finally {
+      capture.mockRestore();
     }
   });
 

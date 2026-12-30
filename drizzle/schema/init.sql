@@ -74,9 +74,13 @@ CREATE TABLE "bookings" (
 	"attendance_method" varchar(10),
 	"count_deducted" boolean DEFAULT false,
 	"deducted_counts" integer,
+	"recognized_amount" numeric(12, 2),
+	"attendance_correction_reason" varchar(500),
 	"non_cancellable" boolean DEFAULT false NOT NULL,
 	"override_reason" text,
-	"override_by" uuid
+	"override_by" uuid,
+	CONSTRAINT "bookings_recognized_amount_attended" CHECK ("bookings"."recognized_amount" IS NULL
+    OR ("bookings"."booking_status" IS NOT DISTINCT FROM 'ATTENDED' AND "bookings"."recognized_amount" >= 0))
 );
 
 CREATE TABLE "branch_notification_config" (
@@ -149,7 +153,8 @@ CREATE TABLE "check_ins" (
 
 CREATE TABLE "class_records" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"booking_id" uuid NOT NULL,
+	"booking_id" uuid,
+	"pt_session_id" uuid,
 	"coach_id" uuid NOT NULL,
 	"class_date" date NOT NULL,
 	"warmup_content" text,
@@ -160,6 +165,7 @@ CREATE TABLE "class_records" (
 	"next_plan" text,
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
+	CONSTRAINT "class_records_one_lesson" CHECK (num_nonnulls("class_records"."booking_id", "class_records"."pt_session_id") = 1),
 	CONSTRAINT "class_records_member_condition_encrypted" CHECK ("class_records"."member_condition" ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$'),
 	CONSTRAINT "class_records_coach_notes_encrypted" CHECK ("class_records"."coach_notes" ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$')
 );
@@ -301,6 +307,22 @@ CREATE TABLE "contract_logs" (
 	"original_member_id" uuid,
 	"target_member_id" uuid,
 	"tenant_id" uuid
+);
+
+CREATE TABLE "contract_receivables" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"tenant_id" uuid NOT NULL,
+	"contract_id" uuid NOT NULL,
+	"due_date" date NOT NULL,
+	"amount" numeric(12, 2) NOT NULL,
+	"written_off_amount" numeric(12, 2) DEFAULT '0' NOT NULL,
+	"written_off_reason" varchar(500),
+	"written_off_at" timestamp with time zone,
+	"written_off_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone,
+	CONSTRAINT "contract_receivables_amount_positive" CHECK ("contract_receivables"."amount" > 0),
+	CONSTRAINT "contract_receivables_written_off_valid" CHECK ("contract_receivables"."written_off_amount" BETWEEN 0 AND "contract_receivables"."amount")
 );
 
 CREATE TABLE "contract_templates" (
@@ -617,6 +639,25 @@ CREATE TABLE "leave_requests" (
 	"approved_at" timestamp with time zone,
 	"approval_notes" text,
 	"reason" text
+);
+
+CREATE TABLE "ledger_entries" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"tenant_id" uuid NOT NULL,
+	"branch_id" uuid NOT NULL,
+	"direction" varchar(20) NOT NULL,
+	"category" varchar(30) NOT NULL,
+	"amount" numeric(12, 2) NOT NULL,
+	"description" varchar(500) NOT NULL,
+	"entry_date" date NOT NULL,
+	"payment_method" varchar(20) NOT NULL,
+	"status" varchar(20) DEFAULT 'CONFIRMED' NOT NULL,
+	"void_reason" varchar(500),
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone,
+	CONSTRAINT "ledger_entries_amount_positive" CHECK ("ledger_entries"."amount" > 0),
+	CONSTRAINT "ledger_entries_void_reason" CHECK (("ledger_entries"."status" = 'VOIDED') = ("ledger_entries"."void_reason" IS NOT NULL))
 );
 
 CREATE TABLE "legacy_contract_documents" (
@@ -966,6 +1007,8 @@ CREATE TABLE "pt_sessions" (
 	"attended_at" timestamp with time zone,
 	"attendance_corrected_at" timestamp with time zone,
 	"attendance_method" varchar(10),
+	"recognized_amount" numeric(12, 2),
+	"attendance_correction_reason" varchar(500),
 	"cancelled_at" timestamp with time zone,
 	"cancel_reason" text,
 	"cancelled_by_type" varchar(10),
@@ -973,7 +1016,9 @@ CREATE TABLE "pt_sessions" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "pt_sessions_group_valid" CHECK (("pt_sessions"."group_id" IS NULL AND "pt_sessions"."group_size" = 1)
-    OR ("pt_sessions"."group_id" IS NOT NULL AND "pt_sessions"."group_size" BETWEEN 2 AND 4))
+    OR ("pt_sessions"."group_id" IS NOT NULL AND "pt_sessions"."group_size" BETWEEN 2 AND 4)),
+	CONSTRAINT "pt_sessions_recognized_amount_attended" CHECK ("pt_sessions"."recognized_amount" IS NULL
+    OR ("pt_sessions"."status" = 'COMPLETED' AND "pt_sessions"."recognized_amount" >= 0))
 );
 
 CREATE TABLE "push_subscriptions" (
@@ -1207,6 +1252,7 @@ ALTER TABLE "check_ins" ADD CONSTRAINT "check_ins_branch_id_branches_id_fk" FORE
 ALTER TABLE "check_ins" ADD CONSTRAINT "check_ins_contract_id_contracts_id_fk" FOREIGN KEY ("contract_id") REFERENCES "public"."contracts"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "check_ins" ADD CONSTRAINT "check_ins_processed_by_id_employees_id_fk" FOREIGN KEY ("processed_by_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "class_records" ADD CONSTRAINT "class_records_booking_id_bookings_id_fk" FOREIGN KEY ("booking_id") REFERENCES "public"."bookings"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "class_records" ADD CONSTRAINT "class_records_pt_session_id_pt_sessions_id_fk" FOREIGN KEY ("pt_session_id") REFERENCES "public"."pt_sessions"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "class_records" ADD CONSTRAINT "class_records_coach_id_employees_id_fk" FOREIGN KEY ("coach_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "class_reviews" ADD CONSTRAINT "class_reviews_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "class_reviews" ADD CONSTRAINT "class_reviews_class_id_classes_id_fk" FOREIGN KEY ("class_id") REFERENCES "public"."classes"("id") ON DELETE cascade ON UPDATE no action;
@@ -1240,6 +1286,9 @@ ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_branch_id_branches_id_
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_original_member_id_members_id_fk" FOREIGN KEY ("original_member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_target_member_id_members_id_fk" FOREIGN KEY ("target_member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "contract_receivables" ADD CONSTRAINT "contract_receivables_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "contract_receivables" ADD CONSTRAINT "contract_receivables_contract_id_contracts_id_fk" FOREIGN KEY ("contract_id") REFERENCES "public"."contracts"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "contract_receivables" ADD CONSTRAINT "contract_receivables_written_off_by_employees_id_fk" FOREIGN KEY ("written_off_by") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contract_templates" ADD CONSTRAINT "contract_templates_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contract_templates" ADD CONSTRAINT "contract_templates_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "contracts" ADD CONSTRAINT "contracts_template_id_contract_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."contract_templates"("id") ON DELETE no action ON UPDATE no action;
@@ -1291,6 +1340,9 @@ ALTER TABLE "leave_approval_logs" ADD CONSTRAINT "leave_approval_logs_leave_requ
 ALTER TABLE "leave_balances" ADD CONSTRAINT "leave_balances_employee_id_employees_id_fk" FOREIGN KEY ("employee_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "leave_requests" ADD CONSTRAINT "leave_requests_employee_id_employees_id_fk" FOREIGN KEY ("employee_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "leave_requests" ADD CONSTRAINT "leave_requests_approver_id_employees_id_fk" FOREIGN KEY ("approver_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "ledger_entries" ADD CONSTRAINT "ledger_entries_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "ledger_entries" ADD CONSTRAINT "ledger_entries_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "ledger_entries" ADD CONSTRAINT "ledger_entries_created_by_employees_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "legacy_contract_documents" ADD CONSTRAINT "legacy_contract_documents_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "legacy_contract_documents" ADD CONSTRAINT "legacy_contract_documents_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "legacy_contract_documents" ADD CONSTRAINT "legacy_contract_documents_contract_id_contracts_id_fk" FOREIGN KEY ("contract_id") REFERENCES "public"."contracts"("id") ON DELETE no action ON UPDATE no action;
@@ -1397,6 +1449,7 @@ CREATE INDEX "idx_check_ins_branch_time" ON "check_ins" USING btree ("branch_id"
 CREATE INDEX "idx_class_records_booking" ON "class_records" USING btree ("booking_id");
 CREATE INDEX "idx_class_records_coach" ON "class_records" USING btree ("coach_id");
 CREATE UNIQUE INDEX "uq_class_record_booking" ON "class_records" USING btree ("booking_id");
+CREATE UNIQUE INDEX "uq_class_record_pt_session" ON "class_records" USING btree ("pt_session_id");
 CREATE INDEX "idx_class_reviews_member" ON "class_reviews" USING btree ("member_id");
 CREATE INDEX "idx_class_reviews_class" ON "class_reviews" USING btree ("class_id");
 CREATE INDEX "idx_class_reviews_session" ON "class_reviews" USING btree ("session_id");
@@ -1417,6 +1470,7 @@ CREATE INDEX "idx_coach_notes_member" ON "coach_notes" USING btree ("member_id")
 CREATE INDEX "idx_coach_notes_type" ON "coach_notes" USING btree ("note_type");
 CREATE UNIQUE INDEX "uq_coach_time_off_date" ON "coach_time_off" USING btree ("coach_id","off_date");
 CREATE INDEX "idx_contract_logs_contract" ON "contract_logs" USING btree ("contract_id");
+CREATE INDEX "idx_contract_receivables_contract_due" ON "contract_receivables" USING btree ("contract_id","due_date");
 CREATE UNIQUE INDEX "uq_contract_templates_active" ON "contract_templates" USING btree ("tenant_id","plan_type") WHERE is_active;
 CREATE UNIQUE INDEX "uq_contract_templates_version" ON "contract_templates" USING btree ("tenant_id","plan_type","version");
 CREATE INDEX "idx_contracts_contractno_trgm" ON "contracts" USING gin ("contract_no" gin_trgm_ops);
@@ -1464,6 +1518,7 @@ CREATE INDEX "idx_leads_status" ON "leads" USING btree ("lead_status");
 CREATE INDEX "idx_leads_assigned" ON "leads" USING btree ("assigned_to_id");
 CREATE UNIQUE INDEX "leave_balances_employee_year_type" ON "leave_balances" USING btree ("employee_id","year","leave_type");
 CREATE INDEX "idx_leave_requests_employee" ON "leave_requests" USING btree ("employee_id");
+CREATE INDEX "idx_ledger_entries_branch_date" ON "ledger_entries" USING btree ("branch_id","entry_date");
 CREATE INDEX "idx_legacy_contracts_member" ON "legacy_contract_documents" USING btree ("member_id","signed_at");
 CREATE UNIQUE INDEX "uq_legacy_records_source" ON "legacy_records" USING btree ("tenant_id","source_system","source_table","source_key");
 CREATE INDEX "idx_legacy_records_target" ON "legacy_records" USING btree ("target_table","target_id");

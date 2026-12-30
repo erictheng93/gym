@@ -24,7 +24,7 @@ const mayEdit = (key: 'settings' | 'support') => !limited.value || user.value?.p
 const settingsLoaded = ref(false)
 
 const securitySettings = reactive({ maxLoginAttempts: 5, lockoutMinutes: 5, sessionTimeout: 480, passwordMinLength: 8 })
-const bookingSettings = reactive({ groupClassesEnabled: false, advanceBookingDays: 14, deductNoShow: false, cancelBeforeHours: 0, attendanceOpenMinutes: 30, attendanceCloseHours: 2 })
+const bookingSettings = reactive({ groupClassesEnabled: false, advanceBookingDays: 14, deductNoShow: false, cancelBeforeHours: 0, attendanceOpenMinutes: 30, attendanceCloseHours: 24 })
 const businessSettings = reactive({ allowCrossBranchEntry: true, requireContractSignature: true })
 const notificationSettings = reactive({ emailEnabled: true, pushEnabled: true, smsEnabled: false, contractExpiryDays: [30,14,7], classReminderHours: [24,2] })
 // The backend refuses a commission start date after the first day of next month (Taipei)

@@ -38,6 +38,8 @@ export interface CreatePaymentInput {
   paymentType: PaymentType
   /** YYYY-MM-DD; omitted = now */
   paymentDate?: string
+  /** Contracts with instalments only: the one being collected, null for the balance none of them covers */
+  receivableId?: string | null
   notes?: string | null
 }
 
@@ -182,6 +184,7 @@ export const usePayments = () => {
         paymentMethod: input.paymentMethod,
         paymentType: input.paymentType,
         ...(input.paymentDate ? { paymentDate: input.paymentDate } : {}),
+        ...(input.receivableId !== undefined ? { receivableId: input.receivableId } : {}),
         notes: input.notes || null
       }
       const { key, confirm } = await unconfirmedRequest('/payments', body)

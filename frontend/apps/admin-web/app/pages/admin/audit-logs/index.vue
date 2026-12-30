@@ -160,7 +160,7 @@ onMounted(async () => {
       <template v-else-if="detail">
         <h3 class="title">{{ [detail.operation.subject, summary(detail.operation)].filter(Boolean).join(' · ') }}</h3>
         <p>{{ actor(detail.operation) }} · {{ time.format(new Date(detail.operation.at)) }} <span v-if="detail.operation.ipAddress">· {{ detail.operation.ipAddress }}</span></p>
-        <p v-if="detail.operation.reason">還原原因：{{ detail.operation.reason }}</p>
+        <p v-if="detail.operation.reason">{{ detail.operation.revertsOperationId ? '還原原因' : '原因' }}：{{ detail.operation.reason }}</p>
         <button v-if="detail.operation.revertsOperationId" class="btn btn-secondary btn-small" @click="open(detail.operation.revertsOperationId)">查看被還原的操作</button>
         <button v-if="detail.operation.revertedBy" class="btn btn-secondary btn-small" @click="open(detail.operation.revertedBy)">查看還原紀錄</button>
         <button v-if="detail.revert.revertible" class="btn btn-primary" @click="preview">還原此操作</button>

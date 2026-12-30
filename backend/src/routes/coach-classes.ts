@@ -1,9 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { decryptField, encryptField } from '../services/personal-data.js';
+import { classRecordSchema, decryptHealthText, saveClassRecord } from '../services/class-record.js';
 import type { coachSessionSchema, coachSessionDetailSchema } from '../api-contracts/coach-session.js';
 import { runIdempotent } from '../services/idempotency.js';
 import { signClassQrToken } from '../services/checkin-qr.js';
-import { CancelAttendanceError, cancelClassSession, classEndTime, completeClassSession, markBookingAttendance, RESERVED_REASON_ERROR,
+import { CancelAttendanceError, cancelClassSession, classEndTime, completeClassSession, correctionReason, markBookingAttendance, RESERVED_REASON_ERROR,
   SCHEDULE_CANCEL_REASONS } from '../services/booking.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
@@ -119,10 +118,6 @@ const CLASS_RECORDS_LIST_SELECT = {
   nextPlan: classRecords.nextPlan,
 };
 
-const CLASS_RECORD_ID_SELECT = {
-  id: classRecords.id,
-};
-
 const SESSION_ACTION_SELECT = {
   id: classSessions.id,
   instructorId: classSessions.instructorId,
@@ -138,15 +133,9 @@ const SESSION_ACTION_SELECT = {
 
 const attendanceSchema = z.object({
   attended: z.boolean(),
+  reason: correctionReason,
   notes: z.string().optional(),
-  class_record: z.object({
-    warmup: z.string().optional(),
-    main: z.record(z.string(), z.unknown()).optional(),
-    cooldown: z.string().optional(),
-    member_condition: z.string().optional(),
-    coach_notes: z.string().optional(),
-    next_plan: z.string().optional(),
-  }).optional(),
+  class_record: classRecordSchema.optional(),
 });
 
 
@@ -346,15 +335,7 @@ app.get('/:id', async (c) => {
       .where(inArray(classRecords.bookingId, bookingIds));
 
     recordsMap = records.reduce((acc, r) => {
-      acc[r.bookingId] = {
-        id: r.id,
-        warmupContent: r.warmupContent,
-        mainContent: r.mainContent,
-        cooldownContent: r.cooldownContent,
-        memberCondition: r.memberCondition === null ? null : decryptField('class_records.member_condition:' + r.id, r.memberCondition),
-        coachNotes: r.coachNotes === null ? null : decryptField('class_records.coach_notes:' + r.id, r.coachNotes),
-        nextPlan: r.nextPlan,
-      };
+      acc[r.bookingId!] = decryptHealthText(r);
       return acc;
     }, {} as typeof recordsMap);
   }
@@ -429,35 +410,14 @@ app.post(
   async (c) => {
     const coach = c.get('coach')!;
     const { id } = c.req.param();
-    const { attended, notes, class_record } = c.req.valid('json');
+    const { attended, reason, notes, class_record } = c.req.valid('json');
 
     return runIdempotent(c, 'coach:' + coach.id, c.req.valid('json'), async tx => {
-      const result = await markBookingAttendance(tx, id, { attended, coachId: coach.id, employeeId: coach.id });
+      const result = await markBookingAttendance(tx, id, { attended, reason, coachId: coach.id, employeeId: coach.id });
       if (!result.ok) return c.json({ success: false, error: result.error, code: result.code }, result.status);
-      const now = new Date();
       if (class_record || notes !== undefined) {
-        const [existing] = await tx.select(CLASS_RECORD_ID_SELECT)
-          .from(classRecords).where(eq(classRecords.bookingId, id)).limit(1);
-        const recordId = existing?.id ?? randomUUID();
-        // Drizzle skips undefined on update. An explicit empty string clears the field.
-        const healthText = (column: string, value: string | undefined) =>
-          value === undefined ? undefined : value === '' ? null : encryptField(`class_records.${column}:${recordId}`, value);
-        const fields = {
-          warmupContent: class_record?.warmup,
-          mainContent: class_record?.main,
-          cooldownContent: class_record?.cooldown,
-          memberCondition: healthText('member_condition', class_record?.member_condition),
-          coachNotes: healthText('coach_notes', class_record?.coach_notes ?? notes),
-          nextPlan: class_record?.next_plan,
-        };
-        if (existing) {
-          await tx.update(classRecords).set({ ...fields, updatedAt: now })
-            .where(eq(classRecords.id, existing.id));
-        } else {
-          await tx.insert(classRecords).values({
-            ...fields, id: recordId, bookingId: id, coachId: coach.id, classDate: result.sessionDate,
-          });
-        }
+        await saveClassRecord(tx, { bookingId: id }, { ...class_record, coach_notes: class_record?.coach_notes ?? notes },
+          { coachId: coach.id, classDate: result.sessionDate });
       }
 
       return c.json({

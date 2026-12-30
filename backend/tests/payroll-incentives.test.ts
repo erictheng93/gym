@@ -58,7 +58,7 @@ async function bookPair(deductNoShow = false) {
   const seats = await db.insert(ptSessions).values([pair, { ...pair, memberId: partnerId, contractId }]).returning();
   return async (index: number, attended: boolean) => {
     const result = await db.transaction(tx => markPtAttendance(tx, seats[index]!.id, {
-      coachId: coach, attended, now: new Date(sessionDate + 'T13:00:00+08:00'),
+      coachId: coach, attended, reason: '點名更正', now: new Date(sessionDate + 'T13:00:00+08:00'),
     }));
     expect(result.ok).toBe(true);
   };

@@ -1,6 +1,7 @@
 import { getStaffBranchIds, getStaffBranches, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { addDays, addMonths, isIsoDate, localDay, localToday, rollingWindow, timestampInDays, type ReportWindow } from '../utils/report-dates.js';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import { z } from 'zod';
 import { db, members, contracts, payments, branches, checkIns, classSessions, employees, jobTitles, bookings, classReviews, coachMemberAssignments, coachNotes, lessonPlans, classes } from '../db/index.js';
 import { eq, and, sql, gte, lte, count, inArray, avg, or, isNull, isNotNull } from 'drizzle-orm';
 import type { Column, SQL } from 'drizzle-orm';
@@ -15,8 +16,13 @@ import {
   memberActivityColumns,
   branchPerformanceColumns,
   coachPerformanceColumns,
+  EXPORT_ROW_LIMIT,
+  lessonRevenueColumns,
   translateStatus,
 } from '../services/export.js';
+import { recordExport } from '../services/audit-context.js';
+import { lessonRevenueRows, lessonRevenueTotals } from '../services/lesson-revenue.js';
+import { zValidator } from '../utils/member-validator.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -1659,6 +1665,56 @@ app.get('/coach-performance/export', async (c) => {
       'Content-Disposition': `attachment; filename="${encodeURIComponent(filename)}.csv"`,
     },
   });
+});
+
+// -----------------------------------------------------------------------------
+// GET /api/reports/lesson-revenue - Revenue recognised as members attend
+// -----------------------------------------------------------------------------
+
+const lessonRevenueQuery = z.object({
+  startDate: z.iso.date().default(() => localToday().slice(0, 8) + '01'),
+  endDate: z.iso.date().default(() => localToday()),
+  branchId: z.uuid().optional(),
+  coachId: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(1000000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  format: z.enum(['csv', 'xlsx']).default('csv'),
+}).refine(q => q.startDate <= q.endDate, '結束日期不可早於開始日期');
+
+/** null when the caller may not see any of the requested branches. */
+async function lessonRevenueFilter(c: Context<{ Variables: AuthVariables & TenantVariables }>, q: z.infer<typeof lessonRevenueQuery>) {
+  const branchIds = (await getStaffBranchIds(c)).filter(id => !q.branchId || id === q.branchId);
+  return branchIds.length ? { tenantId: c.get('tenantId')!, branchIds, startDate: q.startDate, endDate: q.endDate, coachId: q.coachId } : null;
+}
+
+app.get('/lesson-revenue', zValidator('query', lessonRevenueQuery), async c => {
+  const q = c.req.valid('query');
+  const filter = await lessonRevenueFilter(c, q);
+  const [totals, rows] = filter
+    ? await Promise.all([lessonRevenueTotals(filter), lessonRevenueRows(filter, { limit: q.limit, offset: (q.page - 1) * q.limit })])
+    : [{ total: 0, lessons: 0, byCoach: [], byBranch: [] }, []];
+  return c.json({ success: true, data: { ...totals, rows },
+    pagination: { page: q.page, limit: q.limit, total: totals.lessons, totalPages: Math.ceil(totals.lessons / q.limit) } });
+});
+
+app.get('/lesson-revenue/export', zValidator('query', lessonRevenueQuery), async c => {
+  const q = c.req.valid('query');
+  const filter = await lessonRevenueFilter(c, q);
+  const rows = filter ? await lessonRevenueRows(filter, { limit: EXPORT_ROW_LIMIT + 1 }) : [];
+  if (rows.length > EXPORT_ROW_LIMIT) {
+    return c.json({ success: false, error: `資料超過 ${EXPORT_ROW_LIMIT.toLocaleString()} 筆，請縮小篩選範圍後再匯出` }, 413);
+  }
+  const excel = q.format === 'xlsx';
+  const result = excel ? await generateExcel(lessonRevenueColumns, rows, '課程認列收入') : generateCsv(lessonRevenueColumns, rows);
+  if (!result.buffer) return c.json({ success: false, error: result.error || '匯出失敗' }, 500);
+  if (filter) {
+    const { startDate, endDate, branchId, coachId } = q;
+    await recordExport(c, 'lesson_revenue', { startDate, endDate, branchId, coachId }, rows.length, filter.branchIds);
+  }
+  return new Response(result.buffer, { headers: {
+    'Content-Type': excel ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${encodeURIComponent(`課程認列收入_${q.startDate}_${q.endDate}`)}.${q.format}"`,
+  } });
 });
 
 export default app;

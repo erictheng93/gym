@@ -1,4 +1,4 @@
-import { db, legacyRecords, users, employees, branches, tenants, members, contracts, legacyContractDocuments, contractTemplates, membershipPlans, sessions, jobTitles, checkIns, classes, classSessions, bookings, classReviews, notifications, contractLogs, coachMemberAssignments, teachingMaterials, lessonPlans, coachNotes } from '../src/db/index.js';
+import { db, legacyRecords, users, employees, branches, tenants, members, contracts, legacyContractDocuments, ledgerEntries, contractReceivables, contractTemplates, membershipPlans, sessions, jobTitles, checkIns, classes, classSessions, bookings, classReviews, notifications, contractLogs, coachMemberAssignments, teachingMaterials, lessonPlans, coachNotes } from '../src/db/index.js';
 import { hash } from '@node-rs/argon2';
 import { makeLegacyContractRow } from './legacy-contract-row.js';
 import { eq, and, or, isNull, inArray } from 'drizzle-orm';
@@ -325,6 +325,8 @@ export async function createTestFixtures() {
  */
 export async function cleanupTestFixtures() {
   await db.delete(legacyRecords).where(inArray(legacyRecords.tenantId, [TEST_TENANT_ID, TEST_TENANT_B_ID]));
+  await db.delete(ledgerEntries).where(inArray(ledgerEntries.tenantId, [TEST_TENANT_ID, TEST_TENANT_B_ID]));
+  await db.delete(contractReceivables).where(inArray(contractReceivables.tenantId, [TEST_TENANT_ID, TEST_TENANT_B_ID]));
   await db.delete(legacyContractDocuments).where(inArray(legacyContractDocuments.tenantId, [TEST_TENANT_ID, TEST_TENANT_B_ID]));
   // First unlink all employees from users to avoid FK constraint issues
   await db.update(employees).set({ userId: null }).where(eq(employees.branchId, TEST_BRANCH_ID));

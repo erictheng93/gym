@@ -13,7 +13,7 @@ export const resourceLabels: Record<string, string> = {
   branches: '分店', shift_schedules: '班別', employee_shifts: '排班', revenue_targets: '營收目標', kpi_templates: '績效範本',
   legacy_contract_documents: '歷史合約',
   legacy_records: '舊系統資料',
-  branch_notification_config: '分店通知設定', contracts: '合約', contract_templates: '合約範本', contract_logs: '合約紀錄', payments: '付款', bookings: '預約',
+  branch_notification_config: '分店通知設定', contracts: '合約', contract_templates: '合約範本', contract_logs: '合約紀錄', payments: '付款', ledger_entries: '收支', contract_receivables: '分期應收', lesson_revenue: '課程認列收入', bookings: '預約',
   check_ins: '入場', pt_sessions: '教練課', users: '帳號', employees: '員工', job_titles: '職位', attendances: '出勤',
   employee_branches: '員工其他分店', member_branches: '會員其他分店',
   leave_requests: '請假', leave_balances: '假別餘額', leave_approval_logs: '請假簽核', makeup_requests: '補打卡', makeup_approval_logs: '補打卡簽核',
@@ -58,9 +58,9 @@ export const fieldLabels: Record<string, string> = {
   effective_date: '生效日期', month: '月份', target_amount: '目標金額', job_title_id: '職位編號', review_type: '考核類型', kpis: '績效指標',
   sms_enabled: '啟用簡訊', mitake_username: '三竹帳號', mitake_api_url: '三竹 API 網址', sms_cost_per_message: '每則簡訊費用',
   mitake_password: '三竹密碼',
-  session_id: '課堂編號', booking_id: '預約編號', booking_status: '預約狀態', waitlist_position: '候補順位', booked_at: '預約時間', booked_by: '預約人員編號',
+  session_id: '課堂編號', booking_id: '預約編號', pt_session_id: '教練課編號', booking_status: '預約狀態', waitlist_position: '候補順位', booked_at: '預約時間', booked_by: '預約人員編號',
   cancelled_at: '取消時間', cancel_reason: '取消原因', cancelled_reason: '取消原因', cancelled_by: '取消人員編號', cancelled_by_type: '取消人身分',
-  attended_at: '出席時間', attendance_corrected_at: '點名更正時間', count_deducted: '已扣堂', deducted_counts: '扣除堂數',
+  attended_at: '出席時間', attendance_corrected_at: '點名更正時間', count_deducted: '已扣堂', deducted_counts: '扣除堂數', recognized_amount: '認列金額', attendance_correction_reason: '點名更正原因',
   override_reason: '例外原因', override_by: '例外核准人編號', schedule_id: '課表編號', session_date: '上課日期', session_status: '課堂狀態',
   current_count: '預約人數', waitlist_count: '候補人數', coach_id: '教練編號', off_date: '休假日期',
   date_created: '建立時間', date_updated: '更新時間', check_in_time: '入場時間', check_in_type: '入場類型', check_in_method: '入場方式',
@@ -103,11 +103,13 @@ export const fieldLabels: Record<string, string> = {
   slug: '網址代稱', tenant_status: '場館狀態',
   trial_ends_at: '試用到期', next_billing_date: '下次計費日',
   bonus: '獎金', commission: '銷售佣金', attendance_method: '點名方式',
-  type: '類型', receipt_no: '收據號碼'
+  type: '類型', receipt_no: '收據號碼',
+  direction: '收支方向', entry_date: '收支日期', void_reason: '作廢原因',
+  written_off_amount: '沖銷金額', written_off_reason: '沖銷原因', written_off_at: '沖銷時間', written_off_by: '沖銷人員編號'
 }
 
 const time = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'medium' })
-const statusLabels: Record<string, Record<string, string>> = { members: STATUS.MEMBER, contracts: STATUS.CONTRACT, payments: STATUS.PAYMENT_RECORD }
+const statusLabels: Record<string, Record<string, string>> = { members: STATUS.MEMBER, contracts: STATUS.CONTRACT, payments: STATUS.PAYMENT_RECORD, ledger_entries: STATUS.LEDGER }
 const valueLabels: Record<string, Record<string, string>> = {
   plan_type: LABELS.CONTRACT_TYPE, gender: LABELS.GENDER, payment_method: LABELS.PAYMENT_METHOD, payment_status: STATUS.PAYMENT
 }
@@ -120,6 +122,9 @@ export function auditValue(resourceType: string, field: string, value: unknown):
   if (field === 'link_reason') return text
   if (/^v\d+\.[\w-]{39,}$/.test(text)) return '已加密'
   if (/^\d{4}-\d\d-\d\dT\d\d:/.test(text)) return time.format(new Date(text))
-  const labels: Record<string, string> | undefined = field === 'status' ? statusLabels[resourceType] : field === 'type' && resourceType === 'payments' ? LABELS.PAYMENT_TYPE : valueLabels[field]
+  const labels: Record<string, string> | undefined = field === 'status' ? statusLabels[resourceType]
+    : field === 'type' && resourceType === 'payments' ? LABELS.PAYMENT_TYPE
+      : resourceType === 'ledger_entries' && field === 'direction' ? LABELS.LEDGER_DIRECTION
+        : resourceType === 'ledger_entries' && field === 'category' ? LABELS.LEDGER_CATEGORY : valueLabels[field]
   return labels?.[text] ?? text
 }

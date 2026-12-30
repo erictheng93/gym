@@ -1,12 +1,14 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { and, eq, gte, lte } from 'drizzle-orm';
-import { db, branches, coachAvailability, coachTimeOff, members, ptSessions } from '../db/index.js';
+import { db, branches, classRecords, coachAvailability, coachTimeOff, members, ptSessions } from '../db/index.js';
 import { coachAuthMiddleware, requireCoach, type CoachVariables } from '../middleware/index.js';
 import {
-  bookPtGroup, bookRecurringPt, cancelPtSessions, COACH_PT_HORIZON_DAYS,
+  bookPtGroup, bookRecurringPt, cancelPtSessions, COACH_PT_HORIZON_DAYS, localTime, lockedSession,
   markPtAttendance, notifyPtScheduleChanged, openSlots, ptGroupCount, weeklyHours,
 } from '../services/personal-training.js';
+import { correctionReason } from '../services/booking.js';
+import { classRecordSchema, decryptHealthText, saveClassRecord } from '../services/class-record.js';
 import { runPreviewable } from '../services/preview.js';
 import { lockCoach, teachableBranches } from '../services/branch-memberships.js';
 import { CHECKIN_QR_TTL_SECONDS, signPtQrToken } from '../services/checkin-qr.js';
@@ -180,11 +182,47 @@ app.post('/sessions', zValidator('json', singleBody), async c => {
   });
 });
 
-app.post('/sessions/:id/attendance', zValidator('param', idParam), zValidator('json', z.object({ attended: z.boolean() })), async c => {
+app.post('/sessions/:id/attendance', zValidator('param', idParam), zValidator('json', z.object({ attended: z.boolean(), reason: correctionReason })), async c => {
   const coach = c.get('coach')!;
-  const result = await db.transaction(tx => markPtAttendance(tx, c.req.valid('param').id, { coachId: coach.id, attended: c.req.valid('json').attended }));
+  const result = await db.transaction(tx => markPtAttendance(tx, c.req.valid('param').id, { coachId: coach.id, ...c.req.valid('json') }));
   if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
-  return c.json({ success: true, data: result.session });
+  // Coaches do not see what a lesson is worth.
+  const { recognizedAmount: _, ...session } = result.session;
+  return c.json({ success: true, data: session });
+});
+
+function formatRecord(row: typeof classRecords.$inferSelect) {
+  const record = decryptHealthText(row);
+  return { warmup: record.warmupContent, main: record.mainContent, cooldown: record.cooldownContent,
+    member_condition: record.memberCondition, coach_notes: record.coachNotes, next_plan: record.nextPlan };
+}
+
+app.get('/sessions/:id/record', zValidator('param', idParam), async c => {
+  const coach = c.get('coach')!;
+  const [row] = await db.select({ record: classRecords }).from(ptSessions).leftJoin(classRecords, eq(classRecords.ptSessionId, ptSessions.id))
+    .where(and(eq(ptSessions.id, c.req.valid('param').id), eq(ptSessions.tenantId, coach.tenantId), eq(ptSessions.coachId, coach.id)));
+  if (!row) return c.json({ success: false, code: 'NOT_FOUND', error: '教練課預約不存在' }, 404);
+  return c.json({ success: true, data: row.record && formatRecord(row.record) });
+});
+
+/** Omitted fields keep their value; an empty string clears one. Attendance, credits and revenue are never touched. */
+app.put('/sessions/:id/record', zValidator('param', idParam), zValidator('json', classRecordSchema), async c => {
+  const coach = c.get('coach')!;
+  return db.transaction(async tx => {
+    const session = (await lockedSession(tx, c.req.valid('param').id))?.session;
+    if (session?.coachId !== coach.id || session.tenantId !== coach.tenantId) {
+      return c.json({ success: false, code: 'NOT_FOUND', error: '教練課預約不存在' }, 404);
+    }
+    if (session.status === 'CANCELLED' || session.status === 'NO_SHOW') {
+      return c.json({ success: false, code: 'INVALID_STATUS', error: '已取消或未到的課不能寫執課紀錄' }, 400);
+    }
+    if (Date.now() < localTime(session.sessionDate, session.startTime)) {
+      return c.json({ success: false, code: 'NOT_STARTED', error: '課程開始後才能寫執課紀錄' }, 400);
+    }
+    const record = await saveClassRecord(tx, { ptSessionId: session.id }, c.req.valid('json'),
+      { coachId: coach.id, classDate: session.sessionDate });
+    return c.json({ success: true, data: formatRecord(record) });
+  });
 });
 
 const cancelBody = z.object({

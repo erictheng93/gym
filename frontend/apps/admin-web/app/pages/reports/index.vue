@@ -261,6 +261,7 @@ onMounted(async () => {
         <p class="page-header__subtitle">{{ PAGES.REPORTS.DESCRIPTION }}</p>
       </div>
       <div class="page-header__actions header-actions">
+        <NuxtLink to="/reports/lesson-revenue" class="btn btn-secondary">課程認列收入</NuxtLink>
         <select v-model="selectedBranch" class="select select--pill" aria-label="分店">
           <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
           <option v-for="branch in branches" :key="branch.id" :value="branch.id">
