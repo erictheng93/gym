@@ -5,7 +5,7 @@ import { db, branches, classRecords, coachAvailability, coachTimeOff, members, p
 import { coachAuthMiddleware, requireCoach, type CoachVariables } from '../middleware/index.js';
 import {
   bookPtGroup, bookRecurringPt, cancelPtSessions, COACH_PT_HORIZON_DAYS, localTime, lockedSession,
-  markPtAttendance, notifyPtScheduleChanged, openSlots, ptGroupCount, weeklyHours,
+  markPtAttendance, notifyPtScheduleChanged, openSlots, ptGroupCount, signPtAttendance, weeklyHours,
 } from '../services/personal-training.js';
 import { correctionReason } from '../services/booking.js';
 import { classRecordSchema, decryptHealthText, saveClassRecord } from '../services/class-record.js';
@@ -189,6 +189,21 @@ app.post('/sessions/:id/attendance', zValidator('param', idParam), zValidator('j
   // Coaches do not see what a lesson is worth.
   const { recognizedAmount: _, ...session } = result.session;
   return c.json({ success: true, data: session });
+});
+
+const coordinate = z.number().min(0).max(4096);
+const signatureBody = z.object({
+  strokes: z.array(z.array(z.strictObject({ x: coordinate, y: coordinate })).min(1)).min(1).max(200)
+    .refine(strokes => strokes.reduce((total, stroke) => total + stroke.length, 0) <= 5000, '簽名過長，請清除後重簽')
+    .refine(strokes => strokes.flat().some(({ x, y }) => x !== strokes[0]?.[0]?.x || y !== strokes[0]?.[0]?.y), '簽名空白，請重新簽名'),
+});
+
+app.post('/sessions/:id/signature', zValidator('param', idParam), zValidator('json', signatureBody), async c => {
+  const coach = c.get('coach')!;
+  const result = await db.transaction(tx => signPtAttendance(tx, c.req.valid('param').id, { coachId: coach.id, ...c.req.valid('json') }));
+  if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
+  const { recognizedAmount: _, ...session } = result.session;
+  return c.json({ success: true, data: { ...session, alreadyAttended: result.alreadyAttended } });
 });
 
 function formatRecord(row: typeof classRecords.$inferSelect) {

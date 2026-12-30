@@ -466,6 +466,7 @@ export const bookingFlows: RevertFlows = {
   'POST /api/member/pt/sessions/:id/cancel': undoPtCancellation,
   'POST /api/coach/pt/sessions/:id/cancel': undoPtCancellation,
   'POST /api/coach/pt/sessions/:id/attendance': undoPtAttendance,
+  'POST /api/coach/pt/sessions/:id/signature': undoPtAttendance,
   'POST /api/member/pt/attend': undoPtAttendance,
   'SYSTEM cron:pt-attendance': undoPtAttendance,
   'POST /api/check-ins': undoCheckIn,

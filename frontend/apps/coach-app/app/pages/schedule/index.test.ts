@@ -42,7 +42,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); vi.useRealTimers() 
 
 async function calendar() {
   const page = mount(Schedule, { global: { stubs: {
-    teleport: true, AppModal: { template: '<div><slot /></div>' },
+    teleport: true, AppModal: { template: '<div><slot name="header" /><slot /></div>' },
   } } })
   await flushPromises()
   return page
@@ -238,4 +238,35 @@ it('reloads after a refused roll call, so a student who scanned meanwhile can be
   await seat().findAll('button').find(b => b.text() === '未到')!.trigger('click')
   await flushPromises()
   expect(seat().text()).toContain('更正為未到')
+})
+
+it('lets each booked student sign on their own seat, only while online', async () => {
+  const isOnline = ref(true)
+  vi.stubGlobal('useCoachClasses', () => ({ schedule: ref({ classes: [] }), isOnline, getSchedule: vi.fn() }))
+  rows = [first, { ...second, status: 'COMPLETED', attendanceMethod: 'SIGNATURE' } as typeof second]
+  const page = await calendar()
+  const seats = page.findAll('.pt-seat')
+  const sign = () => seats.map(seat => seat.findAll<HTMLButtonElement>('button').find(b => b.text() === '學員簽名'))
+  expect(sign()[1]).toBeUndefined()
+  expect(seats[1]!.text()).toContain('已完成 · 簽名')
+  await sign()[0]!.trigger('click')
+  expect(page.get('.sign__name').text()).toBe('小安')
+  isOnline.value = false
+  await nextTick()
+  expect(sign()[0]!.element.disabled).toBe(true)
+})
+
+it('shows the new status after a signature', async () => {
+  const page = await calendar()
+  await page.findAll('button').find(b => b.text() === '學員簽名')!.trigger('click')
+  rows = [{ ...first, status: 'COMPLETED' }, second]
+  await page.getComponent({ name: 'PtSignature' }).vm.$emit('close', true)
+  await flushPromises()
+  expect(page.find('.sign').exists()).toBe(false)
+  expect(page.findAll('.seat-status')[0]!.text()).toContain('已完成')
+})
+
+it('labels a one-to-one lesson with how it was checked in', async () => {
+  rows = [{ ...second, groupId: null, groupSize: 1, status: 'COMPLETED', attendanceMethod: 'SIGNATURE' } as unknown as typeof second]
+  expect((await calendar()).get('.pt-detail summary').text()).toContain('簽名')
 })
