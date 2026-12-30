@@ -72,7 +72,7 @@ bun run import:legacy -- --tenant <場館 UUID> --source-system <來源名稱> -
 
 角色可填 `admin`、`manager`、`vice_manager`、`coach`、`staff`、`marketing`、`hr`；僱用類型可填 `FULL_TIME`、`PART_TIME`、`FREELANCE`。
 
-`existing.csv` 填 `DIFFERENT` 的職員，要先在舊資料或後台改掉重複的 Email 或電話才能匯入；學員會照常建立新會員，但與現有會員相同的 Email 或電話留空。`memberships.csv` 找不到人時，先由店長在後台建立會員，再填編號；該會員要建立在正式資料庫，之後重新還原試跑用的資料庫。
+`existing.csv` 填 `DIFFERENT` 後仍會被拒絕：Email 與電話不能重複，要先在來源資料庫或後台改掉其中一邊再重跑。`memberships.csv` 找不到人時，先由店長在後台建立會員，再填編號；該會員要建立在正式資料庫，之後重新還原試跑用的資料庫。
 
 歷史合約連結套票後，套票期限以合約為準；沒有連結的以「購買日＋每堂 7 天」計算。
 
