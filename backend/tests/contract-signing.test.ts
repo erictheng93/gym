@@ -2,14 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { db, contracts, contractTemplates, members, membershipPlans, files } from '../src/db/index.js';
+import { db, branches, employees, contracts, contractTemplates, members, membershipPlans, files } from '../src/db/index.js';
 import * as pdf from '../src/services/pdf.js';
 import { fileService } from '../src/services/files.js';
 import { guardianRequired } from '../src/services/contract-terms.js';
+import * as dates from '../src/utils/report-dates.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { cleanupTestFixtures, createTestFixtures, createAuthClient, getAuthToken, memberAuthRequest, signatureBody,
   SIGNATURE_PNG as image, TEST_CONTRACT_ID as id, TEST_TENANT_ID as tenantId, TEST_MEMBER_ID as memberId,
-  TEST_BRANCH_ID as branchId, TEST_PLAN_ID } from './helpers.js';
+  TEST_BRANCH_ID as branchId, TEST_EMPLOYEE_ID, TEST_PLAN_ID } from './helpers.js';
 
 vi.hoisted(() => { vi.stubEnv('R2_ACCESS_KEY_ID', ''); });
 const path = '/api/contracts/' + id;
@@ -199,6 +200,16 @@ function largePng(kib: number) {
   return 'data:image/png;base64,' + Buffer.concat([png.subarray(0, -12), chunk, png.subarray(-12)]).toString('base64');
 }
 
+it.each([
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII=',
+])('rejects a transparent or white guardian signature before upload (#%#)', async blank => {
+  await birth(minor);
+  const upload = vi.spyOn(fileService, 'upload');
+  expect((await sign({ guardian: { ...guardian, image: 'data:image/png;base64,' + blank } })).status).toBe(400);
+  expect(upload).not.toHaveBeenCalled();
+});
+
 it('accepts three 390 KiB PNGs in one request', async () => {
   await birth(minor);
   const large = largePng(390);
@@ -287,10 +298,18 @@ it('leaves no files when rendering fails', async () => {
   expect(await saved()).toHaveLength(0);
 });
 
-it.each(['contract', 'member', 'template'])('rolls back staged files after a concurrent %s edit during signing', async change => {
+it.each(['contract', 'member', 'template', 'branch', 'plan', 'salesperson', 'midnight'])('rolls back files if the signing snapshot becomes stale during upload (%s)', async change => {
   await birth(minor);
+  if (change === 'salesperson') {
+    await db.update(contracts).set({ salesPersonId: TEST_EMPLOYEE_ID }).where(eq(contracts.id, id));
+    await db.update(contractTemplates).set({ body: '{{銷售人員}}' }).where(eq(contractTemplates.tenantId, tenantId));
+  }
   vi.spyOn(pdf, 'renderContractPdf').mockImplementationOnce(async () => {
+    if (change === 'midnight') vi.spyOn(dates, 'localToday').mockReturnValue(addDays(today, 1));
     await db.transaction(async tx => {
+      if (change === 'branch') await tx.update(branches).set({ address: '新地址' }).where(eq(branches.id, branchId));
+      if (change === 'plan') await tx.update(membershipPlans).set({ name: '新方案名稱' }).where(eq(membershipPlans.id, TEST_PLAN_ID));
+      if (change === 'salesperson') await tx.update(employees).set({ fullName: '新姓名' }).where(eq(employees.id, TEST_EMPLOYEE_ID));
       if (change === 'contract') await tx.update(contracts).set({ notes: '已修改' }).where(eq(contracts.id, id));
       if (change === 'member') await tx.update(members).set({ birthday: '1990-01-01' }).where(eq(members.id, memberId));
       if (change === 'template') {

@@ -355,6 +355,17 @@ describe('contracts/[contractId].vue', () => {
     expect(mockConfirm.mock.calls[0]![0].message).toContain('審閱期會重新計算')
   })
 
+  it('warns when delivering again would shift the dates of a draft', async () => {
+    const review = { ...ready, signableIfDeliveredToday: dateFromToday(4) }
+    loadAs({ status: 'DRAFT', review, startDate: ready.signableOn })
+    mockConfirm.mockResolvedValueOnce(false)
+    await (await mountPage()).get('[data-testid=deliver]').trigger('click')
+    const message = mockConfirm.mock.calls[0]![0].message
+    expect(message).toContain('審閱期會重新計算')
+    expect(message).toContain('起始日會改為 ' + review.signableIfDeliveredToday)
+    expect(message).toContain('到期日順延相同天數')
+  })
+
   it('opens the signing dialog when eligible and reloads after signing', async () => {
     loadAs({ status: 'DRAFT', review: ready })
     const w = await mountPage()

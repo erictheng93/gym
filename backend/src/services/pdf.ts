@@ -134,7 +134,10 @@ const PDF_INVOICE_BRANCH_SELECT = {
 
 export type SummaryRow = { label: string; value: string };
 export type ContractTerms = { templateId: string; name: string; version: number; summary: SummaryRow[]; text: string; digest: string };
-export type ContractDocument = { memberVersion: string; data: ContractData; birthday: string | null; terms: ContractTerms | null };
+export type ContractDocument = {
+  memberVersion: string; branchVersion: string; planVersion: string; salesVersion: string | null;
+  data: ContractData; birthday: string | null; signingDate: string | null; terms: ContractTerms | null;
+};
 
 const money = (value: number) => 'NT$ ' + value.toLocaleString('en-US');
 
@@ -192,7 +195,8 @@ export async function loadContractDocument(contractId: string, tenantId: string,
     branchName: branches.name, branchAddress: branches.address, planName: membershipPlans.name, planType: membershipPlans.planType,
     salesPerson: employees.fullName, template: { id: contractTemplates.id, body: contractTemplates.body,
       name: contractTemplates.name, version: contractTemplates.version },
-    memberVersion: sql<string>`members.xmin::text`,
+    memberVersion: sql<string>`members.xmin::text`, branchVersion: sql<string>`branches.xmin::text`,
+    planVersion: sql<string>`membership_plans.xmin::text`, salesVersion: sql<string | null>`employees.xmin::text`,
   }).from(contracts)
     .innerJoin(members, and(eq(members.id, contracts.memberId), eq(members.tenantId, tenantId), inArray(members.branchId, branchIds)))
     .innerJoin(membershipPlans, and(eq(membershipPlans.id, contracts.planId), eq(membershipPlans.tenantId, tenantId)))
@@ -210,8 +214,9 @@ export async function loadContractDocument(contractId: string, tenantId: string,
     endDate: row.endDate, totalAmount: Number(row.totalAmount), branchName: row.branchName, branchAddress: row.branchAddress ?? undefined,
     createdAt: row.createdAt?.toISOString() ?? row.startDate, reviewDeliveredOn: row.reviewDeliveredOn,
   };
-  const { template, birthday, memberVersion } = row;
-  if (!template) return { memberVersion, data, birthday, terms: null };
+  const { template, birthday, memberVersion, branchVersion, planVersion, salesVersion } = row;
+  const snapshot = { memberVersion, branchVersion, planVersion, salesVersion, data, birthday, signingDate };
+  if (!template) return { ...snapshot, terms: null };
   let maskedId = null;
   if (row.idNumber) {
     try {
@@ -225,12 +230,12 @@ export async function loadContractDocument(contractId: string, tenantId: string,
   const summary = contractSummary(data);
   // Consent follows the document. Row versions are checked separately at write time.
   const digest = createHash('sha256').update(JSON.stringify([summary, text, template.id, signDate])).digest('hex');
-  return { memberVersion, data, birthday, terms: { templateId: template.id, name: template.name, version: template.version, summary, text, digest } };
+  return { ...snapshot, terms: { templateId: template.id, name: template.name, version: template.version, summary, text, digest } };
 }
 
 export async function renderContractPdf(document: ContractDocument, signing?: ContractSignatures) {
   const data = signing ? { ...document.data, signatureDataUri: signing.member, representativeDataUri: signing.representative,
-    guardian: signing.guardian, signedAt: new Date().toISOString() } : document.data;
+    guardian: signing.guardian, signedAt: document.signingDate ?? undefined } : document.data;
   return generatePdfFromHtml(generateContractHtml(data, document.terms));
 }
 
@@ -760,7 +765,19 @@ async function renderPdf(html: string): Promise<Buffer> {
     await page.setContent(html, { waitUntil: 'load' });
     const invalidImage = await page.$$eval('img', async images => {
       const results = await Promise.allSettled(images.map(image => image.decode()));
-      return results.some(result => result.status === 'rejected');
+      if (results.some(result => result.status === 'rejected')) return true;
+      // A transparent or all-white PNG leaves no signature on the printed page.
+      return images.some(image => {
+        if (!image.classList.contains('signature-image')) return false;
+        const canvas = image.ownerDocument.createElement('canvas');
+        canvas.width = Math.min(image.naturalWidth, 1024);
+        canvas.height = Math.min(image.naturalHeight, 1024);
+        const ctx = canvas.getContext('2d')!;
+        ctx.fillStyle = 'white';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+        return ctx.getImageData(0, 0, canvas.width, canvas.height).data.every((value: number) => value === 255);
+      });
     });
     if (invalidImage) throw new InvalidPdfImageError();
 

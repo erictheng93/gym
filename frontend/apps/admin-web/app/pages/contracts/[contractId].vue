@@ -480,11 +480,11 @@ const handleRenew = async () => {
 const deliver = async () => {
   const current = contract.value
   if (!current?.review || isProcessing.value) return
-  const { deliveredOn, signableOn } = current.review
-  const shift = current.status === 'DRAFT' && current.startDate < signableOn
-  const message = deliveredOn
-    ? '審閱期會重新計算。請重新下載合約並交給會員。'
-    : '最早 ' + signableOn + ' 可簽名。' + (shift ? '起始日會改為 ' + signableOn + '，到期日順延相同天數。' : '')
+  const { deliveredOn, signableOn, signableIfDeliveredToday } = current.review
+  const first = signableIfDeliveredToday ?? signableOn
+  const shift = current.status === 'DRAFT' && current.startDate < first
+  const message = (deliveredOn ? '審閱期會重新計算。請重新下載合約並交給會員。' : '')
+    + '最早 ' + first + ' 可簽名。' + (shift ? '起始日會改為 ' + first + '，到期日順延相同天數。' : '')
   if (!await confirm({ title: deliveredOn ? '重新交付合約？' : '交付合約供審閱？', message, confirmText: '確認交付' })) return
   await runAction(() => deliverContractForReview(current.id), '已記錄交付日，請下載審閱用合約交給會員。')
 }

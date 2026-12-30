@@ -70,7 +70,6 @@ const getCoordinates = (e: MouseEvent | TouchEvent) => {
 const startDrawing = (e: MouseEvent | TouchEvent) => {
   e.preventDefault()
   isDrawing.value = true
-  hasSignature.value = true
 
   const coords = getCoordinates(e)
   lastX = coords.x
@@ -83,10 +82,12 @@ const draw = (e: MouseEvent | TouchEvent) => {
 
   const coords = getCoordinates(e)
 
+  if (coords.x === lastX && coords.y === lastY) return
   ctx.beginPath()
   ctx.moveTo(lastX, lastY)
   ctx.lineTo(coords.x, coords.y)
   ctx.stroke()
+  hasSignature.value = true
 
   lastX = coords.x
   lastY = coords.y

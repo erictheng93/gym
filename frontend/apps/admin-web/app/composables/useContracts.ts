@@ -109,7 +109,7 @@ export interface SignContractBody {
 
 /** GET /api/contracts/:id */
 export interface ApiContractDetail extends ApiContractListRow {
-  review?: { deliveredOn: string | null; signableOn: string } | null
+  review?: { deliveredOn: string | null; signableOn: string; signableIfDeliveredToday?: string } | null
   branch: { id: string; name: string } | null
   /** Short-lived URL of the signature image; null when unsigned or storage is not configured */
   requireContractSignature?: boolean

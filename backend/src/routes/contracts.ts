@@ -469,11 +469,15 @@ app.get('/:id', async (c) => {
     : null;
 
   const deliveredOn = contract.contract.reviewDeliveredOn;
+  const today = localToday();
   return c.json({
     success: true,
     data: {
       ...contract,
-      review: canSign(contract.contract) ? { deliveredOn, signableOn: signableOn(deliveredOn ?? localToday()) } : null,
+      review: canSign(contract.contract) ? {
+        deliveredOn, signableOn: signableOn(deliveredOn ?? today),
+        ...(deliveredOn && deliveredOn !== today && { signableIfDeliveredToday: signableOn(today) }),
+      } : null,
       signatureUrl,
       renewalStartDate: renewalStart,
       requireContractSignature: (await getSystemSettings(tenantId)).businessSettings.requireContractSignature,
@@ -1471,6 +1475,7 @@ app.post('/:id/signature', zValidator('json', z.unknown()), async (c) => {
     const contractPdf = await upload(`contract-${id}.pdf`, pdf, 'application/pdf');
     if (!contractPdf) return c.json({ success: false, error: '合約 PDF 儲存失敗，請稍後重試' }, 503);
 
+    if (today !== localToday()) return c.json({ success: false, error: '簽約日已變更，請重新閱讀後簽名' }, 409);
     const { templateId } = document.terms;
     const [updated] = await db.transaction(tx => tx.update(contracts).set({
       digitalSignature, contractPdf, templateId, termsAccepted: true, updatedAt: new Date(),
@@ -1480,8 +1485,11 @@ app.post('/:id/signature', zValidator('json', z.unknown()), async (c) => {
       sql`xmin::text = ${existing.version}`,
       // Only unpinned contracts depend on the current active template.
       sql`(template_id is not null or exists (select 1 from contract_templates where id = ${templateId} and is_active))`,
-      // Compare only the version, without reloading any personal data after rendering.
+      // Compare versions without reloading personal data after rendering.
       sql`exists (select 1 from members where id = ${existing.memberId} and xmin::text = ${document.memberVersion})`,
+      sql`exists (select 1 from branches where id = contracts.branch_id and xmin::text = ${document.branchVersion})`,
+      sql`exists (select 1 from membership_plans where id = contracts.plan_id and xmin::text = ${document.planVersion})`,
+      document.salesVersion ? sql`exists (select 1 from employees where id = contracts.sales_person_id and xmin::text = ${document.salesVersion})` : undefined,
     )).returning(CONTRACT_RETURNING));
     if (!updated) return c.json({ success: false, error: '條款或會員資料已變更，請重新閱讀後簽名' }, 409);
     staged.length = 0;

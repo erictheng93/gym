@@ -75,7 +75,7 @@ it('leaves a later draft unchanged and bases its review on delivery, not its sta
 
 it('starts review again on redelivery and shifts only the remaining day', async () => {
   await set({ reviewDeliveredOn: day(-1), startDate: day(3) });
-  expect((await read()).review).toEqual({ deliveredOn: day(-1), signableOn: day(3) });
+  expect((await read()).review).toEqual({ deliveredOn: day(-1), signableOn: day(3), signableIfDeliveredToday: day(4) });
   expect((await deliver()).status).toBe(200);
   expect(await saved()).toMatchObject({ reviewDeliveredOn: today, startDate: day(4), endDate: day(71), originalEndDate: day(68) });
 });
