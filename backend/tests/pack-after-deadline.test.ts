@@ -8,7 +8,7 @@ import { auditLogs, bookings, checkIns, classes, classSessions, coachAvailabilit
 import { markBookingAttendance } from '../src/services/booking.js';
 import { emailService } from '../src/services/email.js';
 import { contractSummary, loadContractDocument } from '../src/services/pdf.js';
-import { bookPtSession, markPtAttendance } from '../src/services/personal-training.js';
+import { bookPtSession, markPtAttendance, signPtAttendance } from '../src/services/personal-training.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { cleanupCoachTestFixtures, createAuthClient, createCoachTestFixtures, getAuthToken, TEST_BOOKING_ID, TEST_BRANCH_ID as branchId,
   TEST_COACH_EMPLOYEE_ID as coachId, TEST_CONTRACT_ID, TEST_COUNT_PLAN_ID, TEST_MEMBER_ID as memberId, TEST_PLAN_ID,
@@ -147,6 +147,21 @@ it('expires once the last lesson is used, and comes back when a correction retur
   expect(await memberStatus()).toBe('EXPIRED');
 
   expect(await mark(false)).toMatchObject({ ok: true });
+  expect(await one(id)).toMatchObject({ status: 'ACTIVE', remainingCounts: 1 });
+  expect(await memberStatus()).toBe('ACTIVE');
+});
+
+it('lets the member sign for the last lesson, and comes back when that is corrected', async () => {
+  const id = await pack({ remainingCounts: 1 });
+  const [lesson] = await db.insert(ptSessions).values({ tenantId, branchId, coachId, memberId, contractId: id, sessionDate: today,
+    startTime: '09:00', endTime: '10:00', bookedBy: 'COACH' }).returning();
+  const now = new Date(`${today}T10:00+08:00`);
+  expect(await db.transaction(tx => signPtAttendance(tx, lesson!.id, { coachId, strokes: [[{ x: 1, y: 1 }, { x: 9, y: 9 }]], now })))
+    .toMatchObject({ ok: true, alreadyAttended: false, session: { status: 'COMPLETED', attendanceMethod: 'SIGNATURE', countDeducted: true } });
+  await runContractExpiryCheck();
+  expect(await one(id)).toMatchObject({ status: 'EXPIRED', remainingCounts: 0 });
+
+  expect(await db.transaction(tx => markPtAttendance(tx, lesson!.id, { coachId, attended: false, reason: '點錯人', now }))).toMatchObject({ ok: true });
   expect(await one(id)).toMatchObject({ status: 'ACTIVE', remainingCounts: 1 });
   expect(await memberStatus()).toBe('ACTIVE');
 });
