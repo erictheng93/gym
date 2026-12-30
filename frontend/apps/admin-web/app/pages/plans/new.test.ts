@@ -115,6 +115,7 @@ describe('plans/new.vue', () => {
     await numberInputs(wrapper)[0]!.setValue(500)
     const types = wrapper.findAll('.segmented button')
     await types.find(b => b.text() === LABELS.CONTRACT_TYPE.COUNT_BASED)!.trigger('click')
+    await wrapper.get('#plan-classes').setValue(1)
     const days = wrapper.get('#plan-days-per-count')
     for (const value of ['', 0, 1.5, 366]) {
       await days.setValue(value)
