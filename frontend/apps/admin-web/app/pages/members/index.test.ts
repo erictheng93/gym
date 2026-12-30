@@ -133,6 +133,14 @@ describe('members/index.vue batch actions', () => {
     expect(wrapper.find('.batch-bar').exists()).toBe(false)
   })
 
+  it('clears checked members when the missing-phone filter changes on page one', async () => {
+    const wrapper = await mountPage()
+    await selectBoth(wrapper)
+    expect(wrapper.find('.batch-bar').exists()).toBe(true)
+    await wrapper.findAll('button').find(b => b.text() === '缺電話')!.trigger('click')
+    expect(wrapper.find('.batch-bar').exists()).toBe(false)
+  })
+
   it('sets the status through the members API and toasts only the real number of updates', async () => {
     mockUpdateMembersStatus.mockResolvedValue({ updated: 1, failed: 1 })
     const wrapper = await mountPage()
