@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { and, eq, inArray } from 'drizzle-orm';
-import { branches, classSessions, contracts, db, employees, payments, ptSessions, salaryRecords } from '../src/db/index.js';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { bookings, branches, classSessions, contracts, db, employees, payments, ptSessions, salaryRecords, tenants } from '../src/db/index.js';
+import { closeOverdueClasses } from '../src/cron/class-attendance.js';
+import { closeOverduePtSessions } from '../src/cron/pt-attendance.js';
 import { markPtAttendance } from '../src/services/personal-training.js';
 import { addDays, addMonths, localToday } from '../src/utils/report-dates.js';
-import { cleanupCoachTestFixtures, createAuthClient, createCoachTestFixtures, getAuthToken, TEST_BRANCH_B_ID, TEST_BRANCH_ID, TEST_COACH_CLASS_ID, TEST_COACH_EMPLOYEE_ID as coach,
+import { cleanupCoachTestFixtures, coachRequest, createAuthClient, createCoachTestFixtures, getAuthToken, TEST_BRANCH_B_ID, TEST_BRANCH_ID, TEST_COACH_CLASS_ID, TEST_COACH_EMPLOYEE_ID as coach,
   TEST_COACH_JOB_TITLE_ID, TEST_COACH_SESSION_ID, TEST_CONTRACT_ID, TEST_COUNT_PLAN_ID, TEST_MEMBER_ID, TEST_TENANT_B_ID, TEST_TENANT_ID as tenantId } from './helpers.js';
 
 const UNMARKED = '尚有課程未完成點名，請完成點名後重新計算再核准';
@@ -23,7 +25,7 @@ beforeEach(async () => {
   await db.insert(employees).values({ id: otherCoach, tenantId, branchId: TEST_BRANCH_ID, jobTitleId: TEST_COACH_JOB_TITLE_ID, employeeCode: 'PAY-2', fullName: '虛構乙', employmentType: 'FULL_TIME', hireDate: '2020-01-01' });
   // The fixtures hire everyone today; these tests pay last month
   await db.update(employees).set({ hireDate: '2020-01-01' }).where(eq(employees.id, coach));
-  await db.update(contracts).set({ planId: TEST_COUNT_PLAN_ID, soldCounts: 5, remainingCounts: 5 }).where(eq(contracts.id, TEST_CONTRACT_ID));
+  await db.update(contracts).set({ planId: TEST_COUNT_PLAN_ID, soldCounts: 5, remainingCounts: 5, startDate: '2020-01-01' }).where(eq(contracts.id, TEST_CONTRACT_ID));
   api = createAuthClient(await getAuthToken());
   expect((await api.patch('/api/tenant/settings', { system: { payrollSettings: { coachBonus: 300, groupBonus: 500 } } })).status).toBe(200);
 });
@@ -135,3 +137,67 @@ it('approves the rest of a batch', async () => {
   const rows = await db.select({ id: salaryRecords.id, status: salaryRecords.status }).from(salaryRecords).where(eq(salaryRecords.tenantId, tenantId));
   expect(Object.fromEntries(rows.map(row => [row.id, row.status]))).toEqual({ [blocked.id]: 'PENDING', [ready.id]: 'APPROVED' });
 });
+
+// Months end inside the default 24-hour roll call window. Saving any setting stores all of them, so the window is taken out again.
+const useDefaultWindow = () => db.update(tenants).set({ settings: sql`${tenants.settings} #- '{system,bookingSettings,attendanceCloseHours}'` }).where(eq(tenants.id, tenantId));
+const at = async (day: string, time: string) => {
+  vi.setSystemTime(new Date(`${day}T${time}+08:00`));
+  api = createAuthClient(await getAuthToken());
+};
+const firstDay = month + '-01';
+const coachPost = async (path: string, body: object = {}) => {
+  const res = await coachRequest(path, { method: 'POST', body: JSON.stringify(body) });
+  return [res.status, (await res.json()).error];
+};
+const closeOverdue = async () => { await closeOverduePtSessions(new Date()); await closeOverdueClasses(new Date()); };
+const ptEvening = async () => {
+  const { id } = await pt({ startTime: '21:30', endTime: '22:30' });
+  return { mark: () => coachPost(`/api/coach/pt/sessions/${id}/attendance`, { attended: true }), finish: async () => {} };
+};
+const groupEvening = async () => {
+  const { id } = await group({ currentCount: 1 });
+  const [booking] = await db.insert(bookings).values({ sessionId: id, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID }).returning();
+  return { mark: () => coachPost(`/api/coach/classes/${booking!.id}/attendance`, { attended: true }),
+    // A class counts as marked once the coach completes it, not when the last booking is.
+    finish: async () => {
+      expect(await approve((await generate()).id)).toEqual([409, UNMARKED]);
+      expect(await coachPost(`/api/coach/classes/${id}/complete`)).toEqual([200, undefined]);
+    } };
+};
+
+it.each([['PT lesson', ptEvening, '22:29:59', '300.00'], ['group class', groupEvening, '20:59:59', '500.00']])(
+  'pays a %s of the last evening that the coach marks on the 1st', async (_, create, lastSecond, bonus) => {
+    await useDefaultWindow();
+    await at(firstDay, '08:00:00');
+    const { mark, finish } = await create();
+    const slip = await generate();
+    expect(slip.bonus).toBe('0.00');
+    expect(await approve(slip.id)).toEqual([409, UNMARKED]);
+    await at(firstDay, lastSecond);
+    expect(await mark()).toEqual([200, undefined]);
+    await finish();
+    expect(await approve(slip.id)).toEqual([409, STALE]);
+    expect((await generate()).bonus).toBe(bonus);
+    expect(await approve(slip.id)).toEqual(approved);
+  });
+
+// A PT lesson closed as an uncharged no-show pays nothing; a group class pays per class held, so it needs a recalculation.
+it.each([['PT lesson', ptEvening, '22:29:59', '22:30:00', '0.00'], ['group class', groupEvening, '20:59:59', '21:00:00', '500.00']])(
+  'stops waiting for a %s nobody marked once the cron has closed it', async (_, create, lastSecond, deadline, bonus) => {
+    await useDefaultWindow();
+    await at(firstDay, '08:00:00');
+    const { mark } = await create();
+    const slip = await generate();
+    await at(firstDay, lastSecond);
+    await closeOverdue();
+    expect(await approve(slip.id)).toEqual([409, UNMARKED]);
+    await at(firstDay, deadline);
+    expect((await mark())[0]).toBe(400);
+    expect(await approve(slip.id)).toEqual([409, UNMARKED]);
+    await closeOverdue();
+    if (bonus !== slip.bonus) {
+      expect(await approve(slip.id)).toEqual([409, STALE]);
+      expect((await generate()).bonus).toBe(bonus);
+    }
+    expect(await approve(slip.id)).toEqual(approved);
+  });
