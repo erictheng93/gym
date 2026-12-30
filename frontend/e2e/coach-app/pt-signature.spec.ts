@@ -25,6 +25,12 @@ test('a member signs on the coach’s phone and the lesson is completed', async 
     await expect(dialog).toContainText('方小安')
     const confirm = dialog.getByRole('button', { name: '確認簽到' })
     await expect(confirm).toBeDisabled()
+    // Escape leaves it open; the keyboard way out is the focused back button.
+    await page.keyboard.press('Escape')
+    await expect(dialog.getByRole('button', { name: '返回' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(dialog).toBeHidden()
+    await lesson.getByRole('button', { name: '學員簽名' }).click()
 
     await draw(page, dialog.getByRole('img', { name: '簽名區' }))
     await page.mouse.move(5, 5) // a stroke that ends beside the sheet must not close it

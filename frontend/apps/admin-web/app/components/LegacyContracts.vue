@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SignatureInk from '~/components/SignatureInk.vue'
 import { useStoreManager } from '~/composables/useStoreManager'
 import type { ContractView } from '~/composables/useContracts'
 import { useLegacyContracts, type LegacyDocument, type LegacySummary } from '~/composables/useLegacyContracts'
@@ -21,23 +22,6 @@ const time = new Intl.DateTimeFormat('zh-TW', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
 })
 const timestamp = (value: string) => time.format(new Date(value))
-const ink = computed(() => {
-  const strokes = detail.value?.signature
-  if (!strokes) return null
-  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
-  const paths = strokes.map(stroke => {
-    const points = stroke.map(({ x, y }) => {
-      left = Math.min(left, x)
-      right = Math.max(right, x)
-      top = Math.min(top, y)
-      bottom = Math.max(bottom, y)
-      return `${x} ${y}`
-    })
-    if (points.length === 1) points.push(points[0]!)
-    return 'M ' + points.join(' L ')
-  })
-  return { paths, viewBox: [left - 10, top - 10, right - left + 20, bottom - top + 20].join(' ') }
-})
 
 async function load() {
   listError.value = ''
@@ -113,9 +97,7 @@ async function save() {
         <dt>原更新時間</dt><dd>{{ timestamp(detail.updatedAt) }}</dd>
       </dl>
       <h3>會員簽名</h3>
-      <svg v-if="ink" role="img" aria-label="會員簽名" :viewBox="ink.viewBox" fill="none" stroke="#1c1c1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path v-for="(path, i) in ink.paths" :key="i" :d="path" />
-      </svg>
+      <SignatureInk v-if="detail.signature" :strokes="detail.signature" />
       <p v-else>筆跡無法顯示</p>
       <h3>合約連結</h3>
       <template v-if="detail.linked">
@@ -166,7 +148,6 @@ li div, small { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 dl { margin-top: 8px; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
 dd { margin: 0; font-variant-numeric: tabular-nums; }
 h3 { font-size: 16px; margin: 20px 0 8px; }
-svg { display: block; width: 100%; height: 120px; background: white; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
 .field { margin-top: 10px; min-width: 0; }
 textarea { height: auto; resize: vertical; }
 article { white-space: pre-wrap; overflow-wrap: anywhere; }

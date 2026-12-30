@@ -288,3 +288,40 @@ it('blocks failed whole-group previews and allows switching back to a single sea
   expect(modal.get('button.btn-danger').attributes('disabled')).toBeUndefined()
   page.unmount()
 })
+
+it.each(['manager', 'staff'])('labels how a lesson was checked in and lets a %s open a signature only if a manager', async role => {
+  vi.stubGlobal('definePageMeta', vi.fn())
+  vi.stubGlobal('useAuth', () => ({ user: ref({ role }) }))
+  vi.stubGlobal('useBranches', () => ({ branches: ref([]), fetchBranches: vi.fn() }))
+  vi.stubGlobal('useToast', () => ({ success: vi.fn(), error: vi.fn() }))
+  const lesson = { sessionDate: '2030-02-01', startTime: '12:00', endTime: '13:00', status: 'COMPLETED', coachName: '林教練', hasSignature: false }
+  const signature = vi.fn()
+    .mockRejectedValueOnce(new Error('連線中斷'))
+    .mockResolvedValueOnce({ data: { signedAt: '2030-02-01T04:05:06Z', strokes: [[{ x: 10, y: 20 }, { x: 60, y: 40 }], [{ x: 5, y: 5 }]] } })
+  vi.stubGlobal('usePtSessions', () => ({ cancel: vi.fn(), signature, list: vi.fn().mockResolvedValue({ pagination: { totalPages: 1 }, data: [
+    { ...lesson, id: 'signed', memberName: '簽名學員', attendanceMethod: 'SIGNATURE', hasSignature: true },
+    { ...lesson, id: 'scanned', memberName: '掃碼學員', attendanceMethod: 'QR' },
+    { ...lesson, id: 'marked', memberName: '手動學員', attendanceMethod: 'MANUAL' }
+  ] }) }))
+  const page = mount(Page, mountOptions)
+  await flushPromises()
+  expect(page.findAll('.method').map(badge => badge.text())).toEqual(['簽名', 'QR', '手動'])
+  const buttons = page.findAll('button').filter(b => b.text() === '查看簽名')
+  expect(buttons).toHaveLength(role === 'manager' ? 1 : 0)
+  if (role === 'manager') {
+    await buttons[0]!.trigger('click')
+    await flushPromises()
+    expect(page.get('[role="alert"]').text()).toContain('連線中斷')
+    expect(page.find('svg[aria-label="會員簽名"]').exists()).toBe(false)
+    await page.findAll('button').find(b => b.text() === '重試')!.trigger('click')
+    await flushPromises()
+    expect(signature.mock.calls).toEqual([['signed'], ['signed']])
+    const modal = page.get('[data-testid="cancel-modal"]')
+    expect(modal.text()).toContain('簽名學員')
+    expect(modal.text()).toMatch(/2030\/02\/01\s12:05:06/)
+    const ink = modal.get('svg[role="img"][aria-label="會員簽名"]')
+    expect(ink.element.getAttribute('viewBox')).toBe('-5 -5 75 55')
+    expect(ink.findAll('path').map(path => path.attributes('d'))).toEqual(['M 10 20 L 60 40', 'M 5 5 L 5 5'])
+  }
+  page.unmount()
+})
