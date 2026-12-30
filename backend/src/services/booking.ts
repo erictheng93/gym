@@ -637,9 +637,13 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
     const coveredDate = contract.startDate <= session.sessionDate && session.sessionDate <= contract.endDate;
     const expiredAfterClass = (booking.status === 'CONFIRMED' || correction)
       && contract.status === 'EXPIRED' && session.sessionDate < today;
-    // Taken, then paused before roll call: staff may still mark it. A scan may not, or a paused member could attend.
-    const pausedAfterStart = contract.status === 'PAUSED' && input.attended && !input.scanningMemberId
-      && Date.parse(`${session.sessionDate}T${session.startTime}+08:00`) <= now.getTime();
+    // Taken, then paused before roll call: staff may still mark it. A scan may not, nor a class held during the pause.
+    // The time the pause was recorded decides: its first day may be dated back.
+    const starts = Date.parse(`${session.sessionDate}T${session.startTime}+08:00`);
+    const [pause] = contract.status === 'PAUSED' && input.attended && !input.scanningMemberId && starts <= now.getTime()
+      ? await tx.select({ at: max(contractLogs.dateCreated) }).from(contractLogs)
+        .where(and(eq(contractLogs.contractId, booking.contractId!), eq(contractLogs.logType, 'PAUSE'))) : [];
+    const pausedAfterStart = !!pause?.at && pause.at.getTime() >= starts;
     if (!coveredDate || (contract.status !== 'ACTIVE' && !expiredAfterClass && !pausedAfterStart)) {
       return { ok: false, status: 400, code: 'CHARGE_UNAVAILABLE', error: '合約已失效，無法扣堂' } as const;
     }

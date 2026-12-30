@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
-import { bookings, classSessions, contracts, db, members, membershipPlans, ptSessions, salaryRecords, tenants } from '../src/db/index.js';
+import { bookings, classSessions, contractLogs, contracts, db, members, membershipPlans, ptSessions, salaryRecords, tenants } from '../src/db/index.js';
 import { cancelClassSession, markBookingAttendance } from '../src/services/booking.js';
 import { markPtAttendance, scanPtAttendance } from '../src/services/personal-training.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
@@ -33,6 +33,12 @@ async function lesson(contract: Contract, patch: Partial<typeof ptSessions.$infe
     sessionDate: day, startTime: String(hour).padStart(2, '0') + ':00', endTime: String(hour + 1).padStart(2, '0') + ':00',
     bookedBy: 'COACH', ...patch }).returning();
   return row!.id;
+}
+/** `recorded` is when the front desk entered the pause, which may be later than the day it starts. */
+async function pause(contract: Contract, recorded: string, startDate = day) {
+  await db.insert(contractLogs).values({ contractId: contract.id, tenantId, branchId, logType: 'PAUSE', startDate, endDate: addDays(day, 7),
+    daysAffected: 7, dateCreated: new Date(`${day}T${recorded}:00+08:00`) });
+  await db.update(contracts).set({ status: 'PAUSED' }).where(eq(contracts.id, contract.id));
 }
 async function groupClass(...seats: { memberId: string; contractId: string | null }[]) {
   const [session] = await db.insert(classSessions).values({ classId: TEST_COACH_CLASS_ID, branchId, instructorId: coachId, sessionDate: day,
@@ -266,7 +272,7 @@ it.each(['coach', 'desk'] as const)('charges a class taken before the contract w
   const { ids: [id] } = await groupClass(seat(contract));
   const roll = (attended: boolean, reason?: string, now = at) => db.transaction(tx => markBookingAttendance(tx, id!, { attended, reason, now,
     ...who === 'coach' ? { coachId } : { branchIds: [branchId] } }));
-  await db.update(contracts).set({ status: 'PAUSED' }).where(eq(contracts.id, contract.id));
+  await pause(contract, '10:00');
   expect(await roll(true, undefined, new Date(day + 'T09:45:00+08:00'))).toMatchObject({ code: 'CHARGE_UNAVAILABLE' });
   expect(await roll(true, undefined, new Date(day + 'T10:00:00+08:00'))).toMatchObject({ ok: true, remainingCounts: 2 });
   expect(await booking(id!)).toMatchObject({ bookingStatus: 'ATTENDED', countDeducted: true, recognizedAmount: '333.33' });
@@ -278,7 +284,8 @@ it.each(['coach', 'desk'] as const)('charges a class taken before the contract w
 
 it('still refuses a paused contract for a QR scan, a charged no-show or a class outside its dates', async () => {
   await chargeNoShow(true);
-  const contract = await sell('1000', 3, { status: 'PAUSED' });
+  const contract = await sell('1000', 3);
+  await pause(contract, '11:30');
   const { ids: [id] } = await groupClass(seat(contract));
   const scan = () => db.transaction(tx => markBookingAttendance(tx, id!, { attended: true, scanningMemberId: contract.memberId, now: at }));
   expect(await scan()).toMatchObject({ code: 'CHARGE_UNAVAILABLE' });
@@ -289,10 +296,34 @@ it('still refuses a paused contract for a QR scan, a charged no-show or a class 
   expect(await left(contract.id)).toBe(3);
 });
 
+it.each([
+  ['before the class', ['09:59'], false],
+  ['after the class but dated back to the day before', ['11:30', addDays(day, -1)], true],
+  ['before the class, whatever day it was given', ['09:00', addDays(day, 1)], false],
+] as const)('charges a paused member by when the pause was recorded: %s', async (_, [recorded, startDate], charged) => {
+  const contract = await sell('1000', 3);
+  const { ids: [id] } = await groupClass(seat(contract));
+  await pause(contract, recorded, startDate);
+  expect(await markBooking(id!, true)).toMatchObject(charged ? { ok: true } : { code: 'CHARGE_UNAVAILABLE' });
+  expect(await booking(id!)).toMatchObject(charged ? { bookingStatus: 'ATTENDED', recognizedAmount: '333.33' }
+    : { bookingStatus: 'CONFIRMED', countDeducted: false, recognizedAmount: null });
+  expect(await left(contract.id)).toBe(charged ? 2 : 3);
+});
+
+it('goes by the latest pause of a contract resumed and paused again', async () => {
+  const [late, early] = [await sell('1000', 3), await sell('1000', 3, { memberId: await person() })];
+  const { ids: [first, second] } = await groupClass(seat(late), seat(early));
+  for (const time of ['11:30', '08:00']) await pause(late, time); // inserted out of order: time decides, not insertion
+  for (const time of ['08:00', '09:00']) await pause(early, time);
+  expect(await markBooking(first!, true)).toMatchObject({ ok: true });
+  expect(await markBooking(second!, true)).toMatchObject({ code: 'CHARGE_UNAVAILABLE' });
+});
+
 it('leaves the days a pause adds alone when a class is marked during it', async () => {
   await db.update(membershipPlans).set({ allowPause: true }).where(eq(membershipPlans.id, TEST_COUNT_PLAN_ID));
   const [marked, untouched] = [await sell('1000', 3), await sell('1000', 3)];
-  const { ids: [id] } = await groupClass(seat(marked));
+  const { session, ids: [id] } = await groupClass(seat(marked));
+  await db.update(classSessions).set({ startTime: '00:00', endTime: '01:00' }).where(eq(classSessions.id, session.id)); // the API records the pause now
   const send = async (contract: Contract, action: string, body = {}) => expect((await authRequest(`/api/contracts/${contract.id}/${action}`,
     { token, method: 'POST', body: JSON.stringify(body) })).status).toBe(200);
   const ends = async (contract: Contract) => (await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0]!.endDate;
