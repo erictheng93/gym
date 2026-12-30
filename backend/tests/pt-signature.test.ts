@@ -261,6 +261,19 @@ it('shows a signature to managers of the branch only, logging each look', async 
   expect(await list()).toMatchObject([{ id, hasSignature: false }]);
 });
 
+it('can read the ink back when the lesson id was sent in capitals', async () => {
+  const id = await lesson(live);
+  expect((await post(id.toUpperCase())).status).toBe(200);
+  await assertPersonalDataKey();
+  for (const sent of [id, id.toUpperCase()]) {
+    const response = await read(sent);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.strokes).toEqual(strokes);
+  }
+  const looks = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceType, 'pt_session_signatures'), eq(auditLogs.action, 'read'), eq(auditLogs.resourceId, id)));
+  expect(looks).toHaveLength(2);
+});
+
 it('stores the ink encrypted, keeps it out of the audit log and the server log, and samples it at startup', async () => {
   const output = [vi.spyOn(console, 'log'), vi.spyOn(console, 'error'), vi.spyOn(console, 'warn')];
   const id = await lesson(live);

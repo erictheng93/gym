@@ -32,7 +32,7 @@ export const fieldLabels: Record<string, string> = {
   address: '地址', emergency_contact: '緊急聯絡人', emergency_phone: '緊急聯絡電話',
   sales_person_id: '業務人員編號', join_date: '入會日期', tags: '標籤', avatar: '頭像', height: '身高',
   template_id: '合約範本編號', version: '版本', body: '條款內容',
-  coach_employee_id: '簽約教練編號', signed_at: '簽約時間', signature: '簽名筆跡', link_reason: '連結或解除理由',
+  coach_employee_id: '簽約教練編號', signed_at: '簽署時間', signature: '簽名筆跡', link_reason: '連結或解除理由',
   guardian_name: '法定代理人姓名', guardian_phone: '法定代理人電話', guardian_signature: '法定代理人簽名',
   contract_no: '合約號碼', member_id: '會員編號', plan_id: '方案編號', sign_date: '簽約日期', review_delivered_on: '交付審閱日',
   start_date: '開始日期', original_end_date: '原訂結束日', sold_counts: '售出堂數', remaining_counts: '剩餘堂數',

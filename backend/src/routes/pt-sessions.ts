@@ -48,21 +48,20 @@ app.get('/', zValidator('query', filters), async c => {
 
 app.get('/:id/signature', requireRole('admin', 'manager'), zValidator('param', z.object({ id: z.uuid() })), async c => {
   c.header('Cache-Control', 'private, no-store');
-  const { id } = c.req.valid('param');
-  const [row] = await db.select({ signature: ptSessionSignatures.signature, signedAt: ptSessionSignatures.signedAt,
+  const [row] = await db.select({ id: ptSessions.id, signature: ptSessionSignatures.signature, signedAt: ptSessionSignatures.signedAt,
     branchId: ptSessions.branchId, memberId: ptSessions.memberId })
     .from(ptSessionSignatures).innerJoin(ptSessions, eq(ptSessions.id, ptSessionSignatures.id))
-    .where(and(eq(ptSessions.id, id), eq(ptSessions.tenantId, c.get('tenantId')!), inArray(ptSessions.branchId, await getStaffBranchIds(c))));
+    .where(and(eq(ptSessions.id, c.req.valid('param').id), eq(ptSessions.tenantId, c.get('tenantId')!), inArray(ptSessions.branchId, await getStaffBranchIds(c))));
   if (!row) return c.json({ success: false, error: '這堂課沒有簽名' }, 404);
   let strokes: unknown;
   try {
-    strokes = JSON.parse(decryptField('pt_session_signatures.signature:' + id, row.signature));
+    strokes = JSON.parse(decryptField('pt_session_signatures.signature:' + row.id, row.signature));
   } catch {
-    console.error('[PT signatures] Cannot decrypt signature', id);
+    console.error('[PT signatures] Cannot decrypt signature', row.id);
     return c.json({ success: false, error: '簽名無法解密，請聯絡系統管理員' }, 500);
   }
   // Recorded before anything is shown: if the record fails, so does the request.
-  await db.transaction(tx => recordAuditEvent(tx, { action: 'read', resourceType: 'pt_session_signatures', resourceId: id,
+  await db.transaction(tx => recordAuditEvent(tx, { action: 'read', resourceType: 'pt_session_signatures', resourceId: row.id,
     branchId: row.branchId, metadata: { memberId: row.memberId } }));
   return c.json({ success: true, data: { strokes, signedAt: row.signedAt } });
 });

@@ -662,8 +662,10 @@ export async function signPtAttendance(tx: DbTransaction, sessionId: string, inp
   const now = input.now ?? new Date();
   const result = await memberAttends(tx, row, 'SIGNATURE', '學員簽名', now);
   if (result.ok && !result.alreadyAttended) {
-    await tx.insert(ptSessionSignatures).values({ id: sessionId, tenantId: row.session.tenantId, signedAt: now,
-      signature: encryptField('pt_session_signatures.signature:' + sessionId, JSON.stringify(input.strokes)) });
+    // The stored id, not the one sent: capitals find the same lesson but would lock the ink under another key.
+    const { id, tenantId } = row.session;
+    await tx.insert(ptSessionSignatures).values({ id, tenantId, signedAt: now,
+      signature: encryptField('pt_session_signatures.signature:' + id, JSON.stringify(input.strokes)) });
   }
   return result;
 }
