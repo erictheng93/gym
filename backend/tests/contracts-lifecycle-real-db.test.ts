@@ -384,7 +384,7 @@ describe('Contract lifecycle (real DB)', () => {
     }
 
     it('activate does not resurrect a DRAFT cancelled after it was read', async () => {
-      const id = await createContract({ status: 'DRAFT' });
+      const id = await createContract({ status: 'DRAFT', endDate: addDays(localToday(), 1) });
       await db.update(contracts).set({ digitalSignature: crypto.randomUUID(), contractPdf: crypto.randomUUID() }).where(eq(contracts.id, id));
 
       const res = await whileLocked(id, () => post(`/api/contracts/${id}/activate`), { status: 'CANCELLED' });
@@ -394,7 +394,7 @@ describe('Contract lifecycle (real DB)', () => {
     });
 
     it('activating the first contract turns an INACTIVE member ACTIVE (decision 65)', async () => {
-      const id = await createContract({ status: 'DRAFT' });
+      const id = await createContract({ status: 'DRAFT', endDate: addDays(localToday(), 1) });
       await db.update(contracts).set({ digitalSignature: crypto.randomUUID(), contractPdf: crypto.randomUUID() }).where(eq(contracts.id, id));
       await db.update(members).set({ status: 'INACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
       try {
@@ -407,7 +407,7 @@ describe('Contract lifecycle (real DB)', () => {
     });
 
     it.each(['SUSPENDED', 'BANNED'] as const)('activating a contract leaves a %s member as is (decision 66)', async status => {
-      const id = await createContract({ status: 'DRAFT' });
+      const id = await createContract({ status: 'DRAFT', endDate: addDays(localToday(), 1) });
       await db.update(contracts).set({ digitalSignature: crypto.randomUUID(), contractPdf: crypto.randomUUID() }).where(eq(contracts.id, id));
       await db.update(members).set({ status }).where(eq(members.id, TEST_MEMBER_ID));
       try {

@@ -310,6 +310,7 @@ async function seed(tx: DbTransaction) {
       endDate: endDateStr,
       totalAmount: c.plan.price!,
       paidAmount: c.plan.price!,
+      soldCounts: c.plan.planType === 'COUNT_BASED' ? c.plan.classCounts : null,
       remainingCounts: c.remainingCounts,
       tenantId: tenant.id,
     }).returning();

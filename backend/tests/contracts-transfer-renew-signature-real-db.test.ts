@@ -110,6 +110,7 @@ async function createContract(opts: {
     originalEndDate: opts.endDate ?? futureEnd,
     endDate: opts.endDate ?? futureEnd,
     status: opts.status ?? 'ACTIVE',
+    soldCounts: opts.planId === TRANSFER_COUNT_PLAN_ID ? 10 : null,
     remainingCounts: opts.remainingCounts ?? null,
     totalAmount: '3000',
     paidAmount: '3000',
@@ -221,6 +222,15 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
           await db.delete(classSessions).where(eq(classSessions.id, sessionId));
         }
       }
+    });
+
+    it.each([4, 0])('transfers exactly the %i remaining lessons and preserves the original sale', async remainingCounts => {
+      const id = await createContract({ planId: TRANSFER_COUNT_PLAN_ID, remainingCounts });
+      const res = await post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID });
+      expect(res.status).toBe(201);
+      const { data } = await res.json();
+      expect(data.contract).toMatchObject({ soldCounts: remainingCounts, remainingCounts, endDate: futureEnd });
+      expect((await getContract(id)).soldCounts).toBe(10);
     });
 
     it('moves the contract to the recipient in one transaction: TRANSFERRED original, new contract, both logs, fee on the new contract', async () => {
@@ -474,7 +484,7 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       const res = await post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID });
       expect(res.status).toBe(201);
       const [created] = await transferredFrom(id);
-      expect(created).toMatchObject({ remainingCounts: null, totalAmount: '0.00', paymentStatus: 'PAID', endDate: futureEnd });
+      expect(created).toMatchObject({ soldCounts: null, remainingCounts: null, totalAmount: '0.00', paymentStatus: 'PAID', endDate: futureEnd });
       expect(await paymentsOf(created!.id)).toHaveLength(0);
     });
 
@@ -594,12 +604,21 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       expect(logs[0]).toMatchObject({ logType: 'RENEWAL', reason: `續約自合約 ${before.contractNo}` });
     });
 
-    it('COUNT_BASED: class counts from the plan and one year of validity, like create', async () => {
+    it('renews at the current count and validity without changing the old sale', async () => {
       const id = await createContract({ planId: TRANSFER_COUNT_PLAN_ID, endDate: futureEnd, remainingCounts: 2 });
-      const res = await post(`/api/contracts/${id}/renew`);
-      expect(res.status).toBe(201);
-      const { data } = await res.json();
-      expect(data).toMatchObject({ status: 'DRAFT', startDate: renewalStart, endDate: addMonths(renewalStart, 12), remainingCounts: 10, totalAmount: '8000.00' });
+      const plan = eq(membershipPlans.id, TRANSFER_COUNT_PLAN_ID);
+      await db.update(membershipPlans).set({ classCounts: 20, daysPerCount: 10 }).where(plan);
+      try {
+        const res = await post(`/api/contracts/${id}/renew`);
+        expect(res.status).toBe(201);
+        const { data } = await res.json();
+        const endDate = addDays(renewalStart, 200);
+        expect(data).toMatchObject({ status: 'DRAFT', startDate: renewalStart, endDate, originalEndDate: endDate,
+          soldCounts: 20, remainingCounts: 20, totalAmount: '8000.00' });
+        expect(await getContract(id)).toMatchObject({ soldCounts: 10, remainingCounts: 2, endDate: futureEnd });
+      } finally {
+        await db.update(membershipPlans).set({ classCounts: 10, daysPerCount: 7 }).where(plan);
+      }
     });
 
     it('starts today when the old contract has expired', async () => {

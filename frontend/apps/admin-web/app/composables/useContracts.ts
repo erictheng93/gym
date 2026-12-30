@@ -27,6 +27,7 @@ export interface ApiContract {
   originalEndDate: string
   endDate: string
   remainingCounts: number | null
+  soldCounts: number | null
   totalAmount: string | number
   paidAmount: string | number
   paymentStatus: ContractPaymentStatus
@@ -60,11 +61,12 @@ export interface ContractPlan {
   allowTransfer?: boolean
 }
 
-/** GET /api/contracts item: the contract nested next to its joined member and plan */
+/** GET /api/contracts item: the contract nested next to its joined member, plan and salesperson */
 export interface ApiContractListRow {
   contract: ApiContract
   member: ContractMember | null
   plan: (Omit<ContractPlan, 'price'> & { price?: string | number }) | null
+  salesPerson: { id: string; fullName: string } | null
 }
 
 export interface ApiContractLog {
@@ -86,7 +88,6 @@ export interface ContractCoupon { code: string; name: string; discountAmount: st
 /** GET /api/contracts/:id */
 export interface ApiContractDetail extends ApiContractListRow {
   branch: { id: string; name: string } | null
-  salesPerson: { id: string; fullName: string } | null
   /** Short-lived URL of the signature image; null when unsigned or storage is not configured */
   requireContractSignature?: boolean
   signatureUrl?: string | null
@@ -101,11 +102,11 @@ export interface ContractView extends Omit<ApiContract, 'totalAmount' | 'paidAmo
   paidAmount: number
   member: ContractMember | null
   plan: ContractPlan | null
+  salesPerson: ApiContractListRow['salesPerson']
 }
 
 export interface ContractDetail extends ContractView {
   branch: { id: string; name: string } | null
-  salesPerson: { id: string; fullName: string } | null
   requireContractSignature?: boolean
   signatureUrl: string | null
   renewalStartDate: string | null
@@ -172,22 +173,23 @@ const normalizePlan = (plan: ApiContractListRow['plan']): ContractPlan | null =>
 export const normalizeContract = (
   contract: ApiContract,
   member: ContractMember | null = null,
-  plan: ApiContractListRow['plan'] = null
+  plan: ApiContractListRow['plan'] = null,
+  salesPerson: ApiContractListRow['salesPerson'] = null
 ): ContractView => ({
   ...contract,
   totalAmount: toNumber(contract.totalAmount),
   paidAmount: toNumber(contract.paidAmount),
   member,
+  salesPerson,
   plan: normalizePlan(plan)
 })
 
 export const normalizeContractRow = (row: ApiContractListRow): ContractView =>
-  normalizeContract(row.contract, row.member ?? null, row.plan ?? null)
+  normalizeContract(row.contract, row.member, row.plan, row.salesPerson)
 
 export const normalizeContractDetail = (detail: ApiContractDetail): ContractDetail => ({
   ...normalizeContractRow(detail),
   branch: detail.branch ?? null,
-  salesPerson: detail.salesPerson ?? null,
   signatureUrl: detail.signatureUrl ?? null,
   renewalStartDate: detail.renewalStartDate ?? null,
   requireContractSignature: detail.requireContractSignature ?? true,

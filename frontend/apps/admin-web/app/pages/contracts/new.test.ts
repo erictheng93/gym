@@ -48,7 +48,7 @@ const SignaturePadStub = defineComponent({
   setup: () => () => h('div', { class: 'signature-pad-stub' })
 })
 
-const dateFormatter = new Intl.DateTimeFormat('zh-TW', { year: 'numeric', month: 'long', day: 'numeric' })
+const dateFormatter = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'long', day: 'numeric' })
 const fmt = (iso: string) => dateFormatter.format(new Date(iso))
 
 async function mountPage() {
@@ -92,7 +92,7 @@ describe('contracts/new.vue', () => {
     mockPlans.value = [
       { id: 'plan-year', name: '年卡方案', price: 30000, planType: 'TIME_BASED', durationMonths: 12, allowPause: true, allowTransfer: true },
       { id: 'plan-month', name: '月卡方案', price: 3000, planType: 'TIME_BASED', durationMonths: 1, allowPause: false, allowTransfer: false },
-      { id: 'plan-count', name: '計次方案', price: 5000, planType: 'COUNT_BASED', classCounts: 10, allowPause: false, allowTransfer: false }
+      { id: 'plan-count', name: '計次方案', price: 5000, planType: 'COUNT_BASED', classCounts: 10, daysPerCount: 10, durationMonths: 6, allowPause: false, allowTransfer: false }
     ]
     mockBranches.value = [
       { id: 'branch-1', name: '總店' },
@@ -166,12 +166,19 @@ describe('contracts/new.vue', () => {
       ])
     })
 
-    it('previews the selected plan', async () => {
+    it('uses the count term for the preview and confirmation as the start date changes', async () => {
       const wrapper = await mountPage()
-      await selects(wrapper).plan.setValue('plan-count')
+      await fillStep1(wrapper, 'plan-count')
       const preview = wrapper.find('.plan-preview')
       expect(preview.text()).toContain('計次方案')
-      expect(preview.text()).toContain('10')
+      expect(preview.text()).toContain('有效期限')
+      expect(preview.text()).toContain('100 天')
+      expect(preview.text()).toContain(fmt('2025-02-23'))
+      expect(preview.text()).not.toContain('6 個月')
+      await wrapper.get('input[type="date"]').setValue('2027-01-01')
+      expect(preview.text()).toContain(fmt('2027-04-11'))
+      await nextButton(wrapper).trigger('click')
+      expect(wrapper.get('.contract-summary').text()).toContain(fmt('2027-04-11'))
     })
   })
 
@@ -283,7 +290,6 @@ describe('contracts/new.vue', () => {
     })
 
     it('sends a camelCase body for a COUNT_BASED plan', async () => {
-      mockPlans.value = [{ id: 'plan-count', name: '計次方案', price: 5000, planType: 'COUNT_BASED', classCounts: 10 }]
       const wrapper = await mountPage()
       await goToStep3(wrapper, 'plan-count')
       for (const pad of wrapper.findAllComponents(SignaturePadStub)) pad.vm.$emit('update:modelValue', SIGNATURE)

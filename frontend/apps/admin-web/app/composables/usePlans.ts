@@ -18,6 +18,7 @@ export interface ApiPlan {
   description: string | null
   durationMonths: number | null
   classCounts: number | null
+  daysPerCount: number
   price: string | number
   includesGroupClasses: boolean
   allowPause: boolean
@@ -45,6 +46,7 @@ export interface PlanInput {
   durationMonths?: number
   /** required for COUNT_BASED */
   classCounts?: number
+  daysPerCount?: number
   price: number
   description?: string
   allowTransfer: boolean

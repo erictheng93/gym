@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import webhookRoutes from '../src/routes/payment-webhooks.js';
-import { db, auditLogs, payments, contracts, contractLogs } from '../src/db/index.js';
+import { db, auditLogs, payments, contracts, contractLogs, members } from '../src/db/index.js';
 import { recalculateContractPayment } from '../src/services/contract-payment.js';
 import { initPaymentService } from '../src/services/payment.js';
 import {
@@ -16,7 +16,7 @@ import {
   TEST_MEMBER_ID,
   TEST_PLAN_ID,
 } from './helpers.js';
-import { localToday } from '../src/utils/report-dates.js';
+import { addDays, localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // PAYMENTS AGAINST A REAL DATABASE
@@ -79,9 +79,9 @@ async function createContract(totalAmount: string, status: 'ACTIVE' | 'DRAFT' | 
     planId: TEST_PLAN_ID,
     branchId: TEST_BRANCH_ID,
     tenantId: TEST_TENANT_ID,
-    startDate: '2026-01-01',
-    originalEndDate: '2026-02-01',
-    endDate: '2026-02-01',
+    startDate: addDays(localToday(), -30),
+    originalEndDate: localToday(),
+    endDate: localToday(),
     status,
     totalAmount,
     paidAmount: '0',
@@ -333,6 +333,26 @@ describe('Payments (real DB)', () => {
       expect(await getContract(contractId)).toMatchObject({ status: 'ACTIVE', paidAmount: '5000.00', paymentStatus: 'PAID' });
     } finally {
       capture.mockRestore();
+    }
+  });
+
+  it('webhook: credits an expired draft without activating it or the member', async () => {
+    const contractId = await createContract('5000.00');
+    const paymentId = await createCheckoutPayment(contractId, '5000.00');
+    await db.update(contracts).set({ endDate: addDays(localToday(), -1) }).where(eq(contracts.id, contractId));
+    const member = eq(members.id, TEST_MEMBER_ID);
+    await db.update(members).set({ status: 'EXPIRED' }).where(member);
+    const log = vi.spyOn(console, 'log');
+    try {
+      const res = await stripeCompleted(paymentId, 'cs_late', 5000);
+      expect(res.status).toBe(200);
+      expect(await getPayment(paymentId)).toMatchObject({ receiptNo: 'cs_late', status: 'COMPLETED' });
+      expect(await getContract(contractId)).toMatchObject({ status: 'DRAFT', paymentStatus: 'PAID', paidAmount: '5000.00' });
+      expect(await db.select({ status: members.status }).from(members).where(member)).toEqual([{ status: 'EXPIRED' }]);
+      expect(log).not.toHaveBeenCalledWith(expect.stringContaining(`Contract ${contractId} activated`));
+    } finally {
+      log.mockRestore();
+      await db.update(members).set({ status: 'ACTIVE' }).where(member);
     }
   });
 

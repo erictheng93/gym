@@ -178,6 +178,8 @@ export const employees = pgTable('employees', {
   index('idx_employees_tenant').on(table.tenantId),
 ]);
 
+export const DEFAULT_DAYS_PER_COUNT = 7;
+
 export const membershipPlans = pgTable('membership_plans', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: varchar('name', { length: 100 }).notNull(),
@@ -186,6 +188,7 @@ export const membershipPlans = pgTable('membership_plans', {
   description: text('description'),
   durationMonths: integer('duration_months'),
   classCounts: integer('class_counts'),
+  daysPerCount: integer('days_per_count').notNull().default(DEFAULT_DAYS_PER_COUNT),
   includesGroupClasses: boolean('includes_group_classes').notNull().default(true),
   price: decimal('price', { precision: 12, scale: 2 }).notNull(),
   allowPause: boolean('allow_pause').notNull().default(false),
@@ -198,6 +201,8 @@ export const membershipPlans = pgTable('membership_plans', {
   tenantId: uuid('tenant_id').references(() => tenants.id),
   branchId: uuid('branch_id').references(() => branches.id),
 }, (table) => [
+  check('membership_plans_days_per_count_valid', sql`${table.daysPerCount} BETWEEN 1 AND 365`),
+  check('membership_plans_term_valid', sql`${table.planType} <> 'COUNT_BASED' OR ${table.classCounts}::bigint * ${table.daysPerCount} <= 3650`),
   index('idx_membership_plans_tenant').on(table.tenantId),
   index('idx_membership_plans_branch').on(table.branchId),
 ]);
@@ -277,6 +282,7 @@ export const contracts = pgTable('contracts', {
   startDate: date('start_date').notNull(),
   originalEndDate: date('original_end_date').notNull(),
   endDate: date('end_date').notNull(),
+  soldCounts: integer('sold_counts'),
   remainingCounts: integer('remaining_counts'),
   totalAmount: decimal('total_amount', { precision: 12, scale: 2 }).notNull(),
   paidAmount: decimal('paid_amount', { precision: 12, scale: 2 }).notNull().default('0'),
@@ -292,6 +298,7 @@ export const contracts = pgTable('contracts', {
   updatedAt: timestamp('updated_at', { withTimezone: true }),
   tenantId: uuid('tenant_id').notNull(),
 }, (table) => [
+  check('contracts_sold_counts_valid', sql`${table.soldCounts} >= 0 AND ${table.remainingCounts} <= ${table.soldCounts}`),
   index('idx_contracts_contractno_trgm').using('gin', table.contractNo.op('gin_trgm_ops')),
   index('idx_contracts_status_end').on(table.status, table.endDate),
   index('idx_contracts_member_status_end').on(table.memberId, table.status, table.endDate),

@@ -55,7 +55,7 @@ it('retries a coach expiry push per device while the inbox item remains readable
   const deliver = vi.spyOn(pushService, 'sendStaffReminder').mockResolvedValueOnce(false).mockResolvedValue(true);
   try {
     await db.update(tenants).set({ settings: { system: { notificationSettings: { emailEnabled: false, contractExpiryDays: [9] } } } }).where(eq(tenants.id, TEST_TENANT_ID));
-    await db.update(contracts).set({ status: 'ACTIVE', endDate: addDays(localToday(), 9) }).where(eq(contracts.id, contract.id));
+    await db.update(contracts).set({ status: 'ACTIVE', startDate: addDays(localToday(), -1), endDate: addDays(localToday(), 9) }).where(eq(contracts.id, contract.id));
     await runMemberReminders();
     const notices = await (await app.request('/api/coach/notifications', { headers: { 'X-Coach-Token': token } })).json();
     expect(notices.data).toEqual(expect.arrayContaining([expect.objectContaining({ title: '會籍即將到期 - 9 天' })]));
@@ -65,7 +65,7 @@ it('retries a coach expiry push per device while the inbox item remains readable
     expect(deliver).toHaveBeenCalledWith(device.id, TEST_COACH_USER_ID, expect.objectContaining({ title: '會籍即將到期 - 9 天' }));
   } finally {
     deliver.mockRestore();
-    await db.update(contracts).set({ status: contract.status, endDate: contract.endDate }).where(eq(contracts.id, contract.id));
+    await db.update(contracts).set({ status: contract.status, startDate: contract.startDate, endDate: contract.endDate }).where(eq(contracts.id, contract.id));
     await db.update(tenants).set({ settings: tenant.settings }).where(eq(tenants.id, tenant.id));
     await db.delete(notifications).where(eq(notifications.referenceId, contract.id));
     await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, device.id));

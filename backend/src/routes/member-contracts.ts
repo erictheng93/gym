@@ -57,7 +57,7 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
         planName: membershipPlans.name,
         planType: membershipPlans.planType,
         includesGroupClasses: membershipPlans.includesGroupClasses,
-        totalCounts: membershipPlans.classCounts,
+        totalCounts: contracts.soldCounts,
       })
       .from(contracts)
       .leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))

@@ -2,6 +2,7 @@
 import { STATUS, LABELS } from '~/constants'
 
 const contractDateFormatter = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
   year: 'numeric',
   month: 'long',
   day: 'numeric',
@@ -736,7 +737,7 @@ const openTerminateModal = () => {
               <dt>{{ PAGES.CONTRACTS.PLAN_TYPE }}</dt>
               <dd>{{ getPlanTypeLabel(contract.plan?.planType || '') }}</dd>
             </div>
-            <div class="info-item">
+            <div v-if="contract.plan?.planType === 'TIME_BASED'" class="info-item">
               <dt>{{ PAGES.CONTRACTS.PLAN_DURATION }}</dt>
               <dd>{{ contract.plan?.durationMonths ? `${contract.plan.durationMonths} ${PAGES.CONTRACTS.MONTHS}` : '—' }}</dd>
             </div>
@@ -748,9 +749,9 @@ const openTerminateModal = () => {
               <dt>{{ PAGES.CONTRACTS.ALLOW_TRANSFER }}</dt>
               <dd><span :class="['badge badge--dot', contract.plan?.allowTransfer ? 'badge-success' : '']">{{ contract.plan?.allowTransfer ? LABELS.YES : LABELS.NO }}</span></dd>
             </div>
-            <div v-if="contract.plan?.planType === 'COUNT_BASED'" class="info-item">
+            <div v-if="contract.remainingCounts != null" class="info-item">
               <dt>{{ PAGES.CONTRACTS.REMAINING_COUNTS }}</dt>
-              <dd class="count-remaining">{{ contract.remainingCounts || 0 }} / {{ contract.plan?.classCounts || 0 }}</dd>
+              <dd class="count-remaining">{{ contract.remainingCounts }}<template v-if="contract.soldCounts != null"> / {{ contract.soldCounts }}</template></dd>
             </div>
           </dl>
         </section>

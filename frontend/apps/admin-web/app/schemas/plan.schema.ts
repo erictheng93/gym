@@ -12,6 +12,27 @@ export const PlanTypeEnum = z.enum(['TIME_BASED', 'COUNT_BASED'])
 // 方案狀態枚舉
 export const PlanStatusEnum = z.enum(['active', 'archived'])
 
+const durationMonths = z.number({ error: VALIDATION.PLAN_PARAM_REQUIRED })
+  .positive(VALIDATION.DURATION_POSITIVE)
+
+const classCounts = z.number({ error: VALIDATION.PLAN_PARAM_REQUIRED })
+  .int('堂數必須為整數')
+  .positive(VALIDATION.CLASS_COUNTS_POSITIVE)
+  .max(9999, VALIDATION.CLASS_COUNTS_MAX)
+
+const daysPerCount = z.number({ error: PAGES.PLANS.ERROR_DAYS_PER_COUNT })
+  .int(PAGES.PLANS.ERROR_DAYS_PER_COUNT)
+  .min(1, PAGES.PLANS.ERROR_DAYS_PER_COUNT)
+  .max(365, PAGES.PLANS.ERROR_DAYS_PER_COUNT)
+
+export const countTermSchema = z.object({
+  class_counts: classCounts,
+  days_per_count: daysPerCount,
+}).refine(data => data.class_counts * data.days_per_count <= 3650, {
+  message: PAGES.PLANS.ERROR_TERM_MAX,
+  path: ['days_per_count'],
+})
+
 /**
  * 方案基本資料 Schema
  */
@@ -36,19 +57,9 @@ export const planBaseSchema = z.object({
     .max(99_999_999.99, '價格不可超過 99,999,999.99')
     .multipleOf(0.01, '價格最多兩位小數'),
 
-  duration_months: z
-    .number()
-    .positive(VALIDATION.DURATION_POSITIVE)
-    .max(120, VALIDATION.DURATION_MAX)
-    .nullable()
-    .optional(),
-
-  class_counts: z
-    .number()
-    .positive(VALIDATION.CLASS_COUNTS_POSITIVE)
-    .max(9999, VALIDATION.CLASS_COUNTS_MAX)
-    .nullable()
-    .optional(),
+  duration_months: durationMonths.max(120, VALIDATION.DURATION_MAX).nullable().optional(),
+  class_counts: classCounts.nullable().optional(),
+  days_per_count: daysPerCount.optional(),
 
   allow_transfer: z.boolean().default(false),
 
@@ -64,70 +75,28 @@ export const planBaseSchema = z.object({
   status: PlanStatusEnum.default('active'),
 })
 
-/**
- * 新增方案 Schema（包含條件驗證）
- */
-export const createPlanSchema = planBaseSchema
-  .extend({
-    plan_type: PlanTypeEnum.refine((val) => val !== undefined, {
-      message: VALIDATION.REQUIRED,
+// 切換類型後只驗證畫面上仍可編輯的欄位。
+function planFormSchema(editing: boolean) {
+  const base = planBaseSchema.omit({ duration_months: true, class_counts: true, days_per_count: true })
+  // 舊方案的名稱、說明與月數可能超出新增頁的限制，仍須能編輯。
+  const common = editing ? base.extend({
+    name: z.string().trim().min(1, PAGES.PLANS.ERROR_NAME_REQUIRED),
+    description: z.string().nullable().optional(),
+  }) : base
+  return z.discriminatedUnion('plan_type', [
+    common.extend({
+      plan_type: z.literal('TIME_BASED'),
+      duration_months: editing ? durationMonths : durationMonths.max(120, VALIDATION.DURATION_MAX),
     }),
-  })
-  .refine(
-    (data) => {
-      // 期限制方案需要 duration_months
-      if (data.plan_type === 'TIME_BASED') {
-        return data.duration_months != null && data.duration_months > 0
-      }
-      return true
-    },
-    {
-      message: VALIDATION.PLAN_PARAM_REQUIRED,
-      path: ['duration_months'],
-    }
-  )
-  .refine(
-    (data) => {
-      // 計次制方案需要 class_counts
-      if (data.plan_type === 'COUNT_BASED') {
-        return data.class_counts != null && data.class_counts > 0
-      }
-      return true
-    },
-    {
-      message: VALIDATION.PLAN_PARAM_REQUIRED,
-      path: ['class_counts'],
-    }
-  )
+    countTermSchema.safeExtend({
+      ...common.shape,
+      plan_type: z.literal('COUNT_BASED'),
+    }),
+  ])
+}
 
-/**
- * 更新方案 Schema
- */
-export const updatePlanSchema = planBaseSchema
-  .refine(
-    (data) => {
-      if (data.plan_type === 'TIME_BASED') {
-        return data.duration_months != null && data.duration_months > 0
-      }
-      return true
-    },
-    {
-      message: VALIDATION.PLAN_PARAM_REQUIRED,
-      path: ['duration_months'],
-    }
-  )
-  .refine(
-    (data) => {
-      if (data.plan_type === 'COUNT_BASED') {
-        return data.class_counts != null && data.class_counts > 0
-      }
-      return true
-    },
-    {
-      message: VALIDATION.PLAN_PARAM_REQUIRED,
-      path: ['class_counts'],
-    }
-  )
+export const createPlanSchema = planFormSchema(false)
+export const updatePlanSchema = planFormSchema(true)
 
 /**
  * 方案篩選 Schema
@@ -142,7 +111,7 @@ export const planFilterSchema = z.object({
 
 // 導出類型
 export type PlanBase = z.infer<typeof planBaseSchema>
-export type PlanFormValues = Omit<PlanBase, 'price'> & { price: number | '' }
+export type PlanFormValues = Omit<PlanBase, 'price' | 'days_per_count'> & { price: number | ''; days_per_count: number | '' }
 export type CreatePlanInput = z.infer<typeof createPlanSchema>
 export type UpdatePlanInput = z.infer<typeof updatePlanSchema>
 export type PlanFilter = z.infer<typeof planFilterSchema>
@@ -158,15 +127,15 @@ export type PlanStatus = z.infer<typeof PlanStatusEnum>
  * Body for POST/PATCH /api/membership-plans. Only the count that applies to the plan type
  * is sent (the backend fields are optional, not nullable).
  */
-export const planFormToInput = (form: PlanBase): PlanInput => {
-  const planType = form.plan_type ?? 'TIME_BASED'
+export const planFormToInput = (form: CreatePlanInput | UpdatePlanInput): PlanInput => {
   return {
     name: form.name.trim(),
     code: form.code.trim(),
-    planType,
+    planType: form.plan_type,
     price: Number(form.price),
-    ...(planType === 'TIME_BASED' && form.duration_months ? { durationMonths: form.duration_months } : {}),
-    ...(planType === 'COUNT_BASED' && form.class_counts ? { classCounts: form.class_counts } : {}),
+    ...(form.plan_type === 'TIME_BASED'
+      ? { durationMonths: form.duration_months }
+      : { classCounts: form.class_counts, daysPerCount: form.days_per_count }),
     description: form.description?.trim() || '',
     allowTransfer: form.allow_transfer,
     includesGroupClasses: form.includes_group_classes,
@@ -176,13 +145,14 @@ export const planFormToInput = (form: PlanBase): PlanInput => {
 }
 
 /** Edit-form values from a plan as GET /api/membership-plans/:id returns it */
-export const planToForm = (plan: Plan): PlanBase => ({
+export const planToForm = (plan: Plan): PlanFormValues => ({
   name: plan.name,
   code: plan.code || '',
   plan_type: plan.planType,
   price: plan.price,
   duration_months: plan.durationMonths || 1,
   class_counts: plan.classCounts || 10,
+  days_per_count: plan.daysPerCount,
   allow_transfer: plan.allowTransfer,
   includes_group_classes: plan.includesGroupClasses,
   allow_pause: plan.allowPause,

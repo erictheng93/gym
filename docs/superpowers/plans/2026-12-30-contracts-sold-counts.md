@@ -60,7 +60,7 @@ check('membership_plans_days_per_count_valid', sql`${table.daysPerCount} BETWEEN
 - 3,650 天的上限在 POST 與 PATCH 都要檢查。PATCH 可能只送其中一欄，須先讀現有的列再合併計算。讀取時沿用該路由現有的 `managerBranchFilter` 範圍。
 - 錯誤文字：「堂數 × 每堂有效天數不可超過 3,650 天」。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -73,10 +73,10 @@ check('membership_plans_days_per_count_valid', sql`${table.daysPerCount} BETWEEN
 | 現有 10 堂、365 天，PATCH 只送 `classCounts: 11` | 400，資料庫仍為 10 |
 | `GET /api/member/plans` | 每個方案有 `daysPerCount` |
 
-- [ ] **步驟 2：確認失敗** — `cd backend && bunx vitest run tests/membership-plans.test.ts tests/member-plans.test.ts`
-- [ ] **步驟 3：實作並重新產生 `init.sql`** — `bun run db:bootstrap-sql > ../drizzle/schema/init.sql`，再重建測試資料庫：`bun run test:db`
-- [ ] **步驟 4：確認通過**，並執行 `bun run lint && bun run typecheck && bun run typecheck:tests`
-- [ ] **步驟 5：提交** — `feat(plans): set how many days each lesson is valid`
+- [x] **步驟 2：確認失敗** — `cd backend && bunx vitest run tests/membership-plans.test.ts tests/member-plans.test.ts`
+- [x] **步驟 3：實作並重新產生 `init.sql`** — `bun run db:bootstrap-sql > ../drizzle/schema/init.sql`，再重建測試資料庫：`bun run test:db`
+- [x] **步驟 4：確認通過**，並執行 `bun run lint && bun run typecheck && bun run typecheck:tests`
+- [x] **步驟 5：提交** — `feat(plans): set how many days each lesson is valid`
 
 ---
 
@@ -113,7 +113,7 @@ function computeContractTerm(plan: PlanTerm, startDate: string, requestedEndDate
 - **線上付款自動啟用**（`payment-webhooks.ts` 收足款項時由 `DRAFT` 改 `ACTIVE`）加上同樣條件：**款項照常入帳，只是不啟用**，由櫃檯處理。webhook 仍須回成功，否則金流會重送。現有的「activated」日誌只在真的啟用時才印。
 - **到期提醒**：`runTenantReminders` 的 `due` 加上 `c.start_date <` 臺北今天，避免購買當天就收到「7 天後到期」。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -133,11 +133,11 @@ function computeContractTerm(plan: PlanTerm, startDate: string, requestedEndDate
 | 今天起始、7 天後到期的合約跑提醒 | 0 則通知 |
 | 昨天起始、7 天後到期的合約跑提醒 | 會員收到 1 則 |
 
-- [ ] **步驟 2：確認失敗** — `bunx vitest run tests/contracts.test.ts tests/contracts-transfer-renew-signature-real-db.test.ts tests/payment-webhook-routes.test.ts tests/cron-real-db.test.ts`
-- [ ] **步驟 3：實作**，重新產生 `init.sql` 並重建測試資料庫
-- [ ] **步驟 4：驗證** — 上述測試、`bun run test --run`、lint、兩個 typecheck；在空白資料庫跑一次 `bun run db:seed`
-- [ ] **步驟 5：提交** — `feat(contracts): record sold lessons and derive the end date from the plan`
-- [ ] **步驟 6：推送分支，交第一次稽核**，先不要做任務 3
+- [x] **步驟 2：確認失敗** — `bunx vitest run tests/contracts.test.ts tests/contracts-transfer-renew-signature-real-db.test.ts tests/payment-webhook-routes.test.ts tests/cron-real-db.test.ts`
+- [x] **步驟 3：實作**，重新產生 `init.sql` 並重建測試資料庫
+- [x] **步驟 4：驗證** — 上述測試、`bun run test --run`、lint、兩個 typecheck；在空白資料庫跑一次 `bun run db:seed`
+- [x] **步驟 5：提交** — `feat(contracts): record sold lessons and derive the end date from the plan`
+- [x] **步驟 6：推送分支，交第一次稽核**，先不要做任務 3
 
 ---
 
@@ -157,7 +157,7 @@ function computeContractTerm(plan: PlanTerm, startDate: string, requestedEndDate
 - 列表的銷售人員 join 不可改變筆數，沒有銷售人員的合約仍要列出。
 - 操作紀錄標籤：`sold_counts` 為「售出堂數」，`days_per_count` 為「每堂有效天數」。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -170,9 +170,9 @@ function computeContractTerm(plan: PlanTerm, startDate: string, requestedEndDate
 | 會員頁的合約卡片 | 顯示簽約日、剩餘與售出堂數、銷售人員；期間制卡片不顯示堂數 |
 | 後端合約列表 | 有銷售人員時帶姓名；沒有時為 `null`，且該合約仍在列表中 |
 
-- [ ] **步驟 2：確認失敗，再實作**
-- [ ] **步驟 3：驗證** — `cd frontend && bun run test --run && bun run lint && bun run typecheck`
-- [ ] **步驟 4：提交** — `feat(admin): show sold lessons and plan validity`
+- [x] **步驟 2：確認失敗，再實作**
+- [x] **步驟 3：驗證** — `cd frontend && bun run test --run && bun run lint && bun run typecheck`
+- [x] **步驟 4：提交** — `feat(admin): show sold lessons and plan validity`
 
 ---
 
@@ -188,7 +188,7 @@ function computeContractTerm(plan: PlanTerm, startDate: string, requestedEndDate
 - `planTerm` 的計次方案改為「10 堂・70 天內使用」，不再看 `durationMonths`，因為計次合約從來不使用月數。
 - 產品決策依現有最大編號往後新增一條：計次合約的有效期由方案的每堂有效天數決定，預設 7 天；合約保存售出堂數。並在決策 3 註記。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -196,8 +196,8 @@ function computeContractTerm(plan: PlanTerm, startDate: string, requestedEndDate
 | `soldCounts` 為 `null` | `totalCounts` 與 `usedCounts` 都是 `null` |
 | `planTerm`：10 堂、每堂 7 天、月數 6 | 「10 堂・70 天內使用」 |
 
-- [ ] **步驟 2：實作並確認通過**
-- [ ] **步驟 3：端對端測試** — 後台建立 4 堂、每堂 10 天的方案 → 新增合約 → 明細顯示「4 / 4」與正確到期日 → 把方案改成 8 堂 → 重新載入仍是「4 / 4」 → 會員頁卡片顯示「剩 4／共 4 堂」
-- [ ] **步驟 4：完整驗證** — 前後端全套測試、lint、typecheck、三端端對端測試、`init.sql` 與 `schema.ts` 一致
-- [ ] **步驟 5：看畫面** — 方案表單、新增合約、合約明細、會員頁，各看 390、820、1440 寬度與深淺色
-- [ ] **步驟 6：提交、推送、開 PR**，先不要合併，把編號交給 Claude 做最終稽核
+- [x] **步驟 2：實作並確認通過**
+- [x] **步驟 3：端對端測試** — 後台建立 4 堂、每堂 10 天的方案 → 新增合約 → 明細顯示「4 / 4」與正確到期日 → 把方案改成 8 堂 → 重新載入仍是「4 / 4」 → 會員頁卡片顯示「剩 4／共 4 堂」
+- [x] **步驟 4：完整驗證** — 前後端全套測試、lint、typecheck、三端端對端測試、`init.sql` 與 `schema.ts` 一致
+- [x] **步驟 5：看畫面** — 方案表單、新增合約、合約明細、會員頁，各看 390、820、1440 寬度與深淺色
+- [x] **步驟 6：提交、推送、開 PR**，先不要合併，把編號交給 Claude 做最終稽核

@@ -34,6 +34,10 @@ const COUNT_SELECT = {
 
 const CONTRACT_LIST_JOIN_SELECT = {
   contract: CONTRACT_SELECT,
+  salesPerson: {
+    id: employees.id,
+    fullName: employees.fullName,
+  },
   member: {
     id: members.id,
     fullName: members.fullName,
@@ -124,6 +128,7 @@ const PLAN_CONTRACT_SELECT = {
   planType: membershipPlans.planType,
   durationMonths: membershipPlans.durationMonths,
   classCounts: membershipPlans.classCounts,
+  daysPerCount: membershipPlans.daysPerCount,
   isActive: membershipPlans.isActive,
 };
 
@@ -137,6 +142,7 @@ const CONTRACT_STATUS_CHECK_SELECT = {
   branchId: contracts.branchId,
   status: contracts.status,
   memberId: contracts.memberId,
+  endDate: contracts.endDate,
   digitalSignature: contracts.digitalSignature,
   contractPdf: contracts.contractPdf,
 };
@@ -169,28 +175,18 @@ const pauseContractSchema = z.object({
   path: ['startDate'],
 });
 
-type PlanTerm = { planType: string; durationMonths: number | null; classCounts: number | null };
+type PlanTerm = { planType: string; durationMonths: number | null; classCounts: number | null; daysPerCount: number };
 
-/**
- * End date and class counts of a new contract on this plan, starting startDate.
- * Shared by create and renew so both compute terms identically: TIME_BASED ends
- * durationMonths later; COUNT_BASED gets classCounts and, without an explicit end
- * date, one year of validity.
- */
+// Snapshot the term on creation and renewal. Later plan edits only affect new sales.
 function computeContractTerm(plan: PlanTerm, startDate: string, requestedEndDate?: string) {
+  const soldCounts = plan.planType === 'COUNT_BASED' ? plan.classCounts : null;
   let endDate = requestedEndDate;
-  let remainingCounts: number | null = null;
-
   if (plan.planType === 'TIME_BASED' && plan.durationMonths) {
     endDate = addMonths(startDate, plan.durationMonths);
-  } else if (plan.planType === 'COUNT_BASED' && plan.classCounts) {
-    remainingCounts = plan.classCounts;
+  } else if (!endDate) {
+    endDate = soldCounts === null ? addMonths(startDate, 12) : addDays(startDate, soldCounts * plan.daysPerCount);
   }
-
-  // Default endDate to 1 year from start if not provided (for count-based plans)
-  if (!endDate) endDate = addMonths(startDate, 12);
-
-  return { endDate, remainingCounts };
+  return { endDate, remainingCounts: soldCounts, soldCounts };
 }
 
 async function nextContractNo(tx: DbTransaction) {
@@ -265,6 +261,7 @@ app.get('/', async (c) => {
     db
       .select(CONTRACT_LIST_JOIN_SELECT)
       .from(contracts)
+      .leftJoin(employees, and(eq(contracts.salesPersonId, employees.id), eq(contracts.tenantId, employees.tenantId)))
       .leftJoin(members, and(eq(contracts.memberId, members.id), inArray(members.branchId, branchIds)))
       .leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
       .where(and(...conditions))
@@ -487,7 +484,7 @@ app.post('/', zValidator('json', createContractSchema), async (c) => {
   if (c.get('user')?.role === 'staff' && Number(plan.price) !== data.totalAmount) {
     return c.json({ success: false, error: '櫃檯只能使用方案定價' }, 403);
   }
-  const { endDate, remainingCounts } = computeContractTerm(plan, data.startDate, data.endDate);
+  const { endDate, remainingCounts, soldCounts } = computeContractTerm(plan, data.startDate, data.endDate);
 
   return runIdempotent(c, `staff:${tenantId}:${c.get('user')!.id}`, data, async tx => {
     const [newContract] = await tx.insert(contracts).values({
@@ -500,6 +497,7 @@ app.post('/', zValidator('json', createContractSchema), async (c) => {
       originalEndDate: endDate,
       status: 'DRAFT',
       remainingCounts,
+      soldCounts,
       totalAmount: String(data.totalAmount),
       paymentStatus: 'UNPAID',
       salesPersonId: data.salesPersonId,
@@ -569,6 +567,10 @@ app.post('/:id/activate', async (c) => {
     return c.json({ success: false, error: '只有草稿狀態的合約可以啟用' }, 400);
   }
 
+  if (contract.endDate < localToday()) {
+    return c.json({ success: false, error: '合約已過到期日，請取消草稿後重新建立' }, 400);
+  }
+
   // PRD FR-CON-004 / product decision 5: a contract takes effect only once the member has signed
   const { businessSettings } = await getSystemSettings(c.get('tenantId')!);
   if (businessSettings.requireContractSignature && !(contract.digitalSignature && contract.contractPdf)) {
@@ -581,7 +583,7 @@ app.post('/:id/activate', async (c) => {
     const [updated] = await tx
       .update(contracts)
       .set({ status: 'ACTIVE', updatedAt: new Date() })
-      .where(and(eq(contracts.id, id), eq(contracts.status, 'DRAFT')))
+      .where(and(eq(contracts.id, id), eq(contracts.status, 'DRAFT'), gte(contracts.endDate, localToday())))
       .returning(CONTRACT_RETURNING);
     if (!updated) return null;
     await activateMemberForContract(tx, contract.memberId);
@@ -1096,6 +1098,7 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
       endDate: original.endDate,
       originalEndDate: original.endDate,
       remainingCounts: original.remainingCounts,
+      soldCounts: original.remainingCounts,
       totalAmount: '0',
       paymentStatus: 'UNPAID',
       transferredFromContractId: original.id,
@@ -1268,7 +1271,7 @@ app.post('/:id/renew', async (c) => {
       return { ok: false, status: 409, error: '已有相同起始日的續約草稿', existingId: existingDraft.id } satisfies RenewFailure;
     }
 
-    const { endDate, remainingCounts } = computeContractTerm(plan, startDate);
+    const { endDate, remainingCounts, soldCounts } = computeContractTerm(plan, startDate);
     const contractNo = await nextContractNo(tx);
 
     const [created] = await tx.insert(contracts).values({
@@ -1283,6 +1286,7 @@ app.post('/:id/renew', async (c) => {
       originalEndDate: endDate,
       status: 'DRAFT',
       remainingCounts,
+      soldCounts,
       totalAmount: plan.price,
       paymentStatus: 'UNPAID',
       notes: renewalSource,

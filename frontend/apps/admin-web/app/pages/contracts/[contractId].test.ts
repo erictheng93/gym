@@ -19,7 +19,7 @@ const dateFromToday = (days: number) => toLocalDateString(
   new Date(today.getFullYear(), today.getMonth(), today.getDate() + days)
 )
 const endDate = dateFromToday(30)
-const displayDate = (date: string) => new Intl.DateTimeFormat('zh-TW', { dateStyle: 'long' }).format(new Date(date))
+const displayDate = (date: string) => new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'long' }).format(new Date(date))
 
 vi.stubGlobal('useRoute', () => ({ params: { contractId: CONTRACT_ID } }))
 const mockPush = vi.fn()
@@ -91,6 +91,7 @@ const wire = (overrides: {
     originalEndDate: endDate,
     endDate,
     remainingCounts: null,
+    soldCounts: null,
     totalAmount: '30000.00',
     paidAmount: overrides.paidAmount ?? '12000.00',
     paymentStatus: overrides.paymentStatus ?? 'PARTIAL',
@@ -189,6 +190,22 @@ describe('contracts/[contractId].vue', () => {
     expect(text).toContain('林業務')
     expect(text).toContain('12 ' + PAGES.CONTRACTS.MONTHS)
     expect(text).toContain('設備維修補償')
+    expect(wrapper.find('.count-remaining').exists()).toBe(false)
+  })
+
+  it.each([
+    { remainingCounts: 4, soldCounts: 10, expected: '4 / 10' },
+    { remainingCounts: 4, soldCounts: null, expected: '4' },
+    { remainingCounts: 0, soldCounts: 0, expected: '0 / 0' }
+  ])('shows $expected from the contract after the plan changes to 20 lessons', async ({ remainingCounts, soldCounts, expected }) => {
+    const detail = wire()
+    detail.contract.remainingCounts = remainingCounts
+    detail.contract.soldCounts = soldCounts
+    detail.plan = { id: detail.contract.planId, name: '教練課', planType: 'COUNT_BASED', classCounts: 20, durationMonths: 6 }
+    contractsApi.getContract.mockResolvedValueOnce(normalizeContractDetail(detail))
+    const page = await mountPage()
+    expect(page.get('.count-remaining').text()).toBe(expected)
+    expect(page.text()).not.toContain('6 個月')
   })
 
   it('shows pause / extend / terminate / transfer / renew for a paid ACTIVE contract (manager)', async () => {

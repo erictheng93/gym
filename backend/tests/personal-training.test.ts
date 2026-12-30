@@ -106,6 +106,7 @@ it('only the owner can cancel and the member deadline does not apply to staff', 
 });
 
 it('records attendance only in the window, charges once and allows one correction', async () => {
+  await db.update(contracts).set({ soldCounts: 10, remainingCounts: 10 }).where(eq(contracts.id, TEST_CONTRACT_ID));
   const id = await confirmed();
   expect(await mark(id, true, now)).toMatchObject({ code: 'ATTENDANCE_CLOSED' });
   expect(await mark(id, true, new Date(`${addDays(day, 3)}T09:00+08:00`))).toMatchObject({ code: 'ATTENDANCE_CLOSED' });
@@ -115,10 +116,11 @@ it('records attendance only in the window, charges once and allows one correctio
   expect(await db.transaction(tx => markPtAttendance(tx, id, { attended: true, coachId: TEST_EMPLOYEE_ID, now: atStart }))).toMatchObject({ status: 404 });
   expect(await mark(id, true)).toMatchObject({ session: { status: 'COMPLETED', countDeducted: true } });
   expect(await mark(id, true)).toMatchObject({ ok: true });
-  expect(await remaining()).toBe(1);
+  expect(await remaining()).toBe(9);
   expect(await mark(id, false)).toMatchObject({ session: { status: 'NO_SHOW', countDeducted: false } });
   expect(await mark(id, true)).toMatchObject({ status: 400 });
-  expect(await remaining()).toBe(2);
+  expect(await remaining()).toBe(10);
+  expect((await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID)))[0].soldCounts).toBe(10);
   expect((await db.select().from(contractLogs).where(eq(contractLogs.contractId, TEST_CONTRACT_ID))).map(l => l.logType).sort())
     .toEqual(['CLASS_REFUND', 'CLASS_USED']);
 });

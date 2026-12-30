@@ -6,7 +6,8 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
 import { MESSAGES, PAGES } from '~/constants'
 import PlanForm from '~/components/PlanForm.vue'
 import type { Plan } from '~/composables/usePlans'
-import { planBaseSchema, planFormToInput, planToForm, type PlanBase } from '~/schemas/plan.schema'
+import { updatePlanSchema, planFormToInput, planToForm, type PlanFormValues } from '~/schemas/plan.schema'
+import { formatZodErrors } from '~/schemas/common.schema'
 
 definePageMeta({
   middleware: 'auth',
@@ -27,19 +28,7 @@ const errors = ref<Record<string, string>>({})
 
 const planId = computed(() => route.params.planId as string)
 
-const form = reactive<PlanBase>({
-  name: '',
-  code: '',
-  plan_type: 'TIME_BASED' as 'TIME_BASED' | 'COUNT_BASED',
-  price: 0,
-  duration_months: 1,
-  class_counts: 10,
-  allow_transfer: false,
-  includes_group_classes: true,
-  allow_pause: true,
-  description: '',
-  status: 'active' as 'active' | 'archived'
-})
+const form = ref<PlanFormValues | null>(null)
 
 const loadPlan = async () => {
   isLoading.value = true
@@ -48,7 +37,7 @@ const loadPlan = async () => {
     const data = await getPlan(planId.value)
     if (!data) return
     plan.value = data
-    Object.assign(form, planToForm(data))
+    form.value = planToForm(data)
   } finally {
     isLoading.value = false
   }
@@ -56,48 +45,18 @@ const loadPlan = async () => {
 
 onMounted(loadPlan)
 
-const validate = () => {
-  errors.value = {}
-
-  if (!form.name.trim()) {
-    errors.value.name = PAGES.PLANS.ERROR_NAME_REQUIRED
-  }
-
-  if (!form.code.trim()) {
-    errors.value.code = PAGES.PLANS.ERROR_CODE_REQUIRED
-  } else if (form.code.trim().length > 20) {
-    errors.value.code = PAGES.PLANS.ERROR_CODE_MAX
-  }
-
-  if (!form.plan_type) {
-    errors.value.plan_type = PAGES.PLANS.ERROR_TYPE_REQUIRED
-  }
-
-  const price = planBaseSchema.shape.price.safeParse(form.price)
-  if (!price.success) {
-    errors.value.price = price.error.issues[0]!.message
-  }
-
-  if (form.plan_type === 'TIME_BASED') {
-    if (!form.duration_months || form.duration_months <= 0) {
-      errors.value.duration_months = PAGES.PLANS.ERROR_DURATION_POSITIVE
-    }
-  } else {
-    if (!form.class_counts || form.class_counts <= 0) {
-      errors.value.class_counts = PAGES.PLANS.ERROR_CLASS_COUNTS_POSITIVE
-    }
-  }
-
-  return Object.keys(errors.value).length === 0
-}
-
 const handleSubmit = async () => {
-  if (!validate()) return
+  const result = updatePlanSchema.safeParse(form.value)
+  if (!result.success) {
+    errors.value = formatZodErrors(result.error)
+    return
+  }
+  errors.value = {}
 
   isSubmitting.value = true
   try {
     // updatePlan shows the backend's reason itself when it fails
-    const updated = await updatePlan(planId.value, planFormToInput(form))
+    const updated = await updatePlan(planId.value, planFormToInput(result.data))
     if (!updated) {
       errors.value.submit = PAGES.PLANS.ERROR_UPDATE_FAILED
       return
@@ -117,7 +76,7 @@ const handleSubmit = async () => {
       <p class="text-secondary">{{ MESSAGES.ACTIONS.LOADING }}</p>
     </div>
 
-    <template v-else-if="plan">
+    <template v-else-if="plan && form">
       <button type="button" class="back" @click="router.back()">
         <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
         {{ MESSAGES.ACTIONS.BACK }}

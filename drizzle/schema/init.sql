@@ -315,6 +315,7 @@ CREATE TABLE "contracts" (
 	"start_date" date NOT NULL,
 	"original_end_date" date NOT NULL,
 	"end_date" date NOT NULL,
+	"sold_counts" integer,
 	"remaining_counts" integer,
 	"total_amount" numeric(12, 2) NOT NULL,
 	"paid_amount" numeric(12, 2) DEFAULT '0' NOT NULL,
@@ -328,7 +329,8 @@ CREATE TABLE "contracts" (
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
 	"tenant_id" uuid NOT NULL,
-	CONSTRAINT "contracts_contract_no_unique" UNIQUE("contract_no")
+	CONSTRAINT "contracts_contract_no_unique" UNIQUE("contract_no"),
+	CONSTRAINT "contracts_sold_counts_valid" CHECK ("contracts"."sold_counts" >= 0 AND "contracts"."remaining_counts" <= "contracts"."sold_counts")
 );
 
 CREATE TABLE "coupon_usages" (
@@ -766,6 +768,7 @@ CREATE TABLE "membership_plans" (
 	"description" text,
 	"duration_months" integer,
 	"class_counts" integer,
+	"days_per_count" integer DEFAULT 7 NOT NULL,
 	"includes_group_classes" boolean DEFAULT true NOT NULL,
 	"price" numeric(12, 2) NOT NULL,
 	"allow_pause" boolean DEFAULT false NOT NULL,
@@ -776,7 +779,9 @@ CREATE TABLE "membership_plans" (
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
 	"tenant_id" uuid,
-	"branch_id" uuid
+	"branch_id" uuid,
+	CONSTRAINT "membership_plans_days_per_count_valid" CHECK ("membership_plans"."days_per_count" BETWEEN 1 AND 365),
+	CONSTRAINT "membership_plans_term_valid" CHECK ("membership_plans"."type" <> 'COUNT_BASED' OR "membership_plans"."class_counts"::bigint * "membership_plans"."days_per_count" <= 3650)
 );
 
 CREATE TABLE "notifications" (

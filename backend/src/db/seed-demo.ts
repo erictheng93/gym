@@ -82,6 +82,7 @@ export async function seedDemo(tx: DbTransaction, tenantId: string) {
     const [c] = await tx.insert(contracts).values({
       contractNo: `CON${String(++contractSeq).padStart(6, '0')}`, memberId: member.id, planId: p.id, branchId: member.branchId!,
       status: 'ACTIVE', signDate: signed, startDate: signed, originalEndDate: end, endDate: end, totalAmount: total, paidAmount: total,
+      soldCounts: p.planType === 'COUNT_BASED' ? p.classCounts : null,
       paymentStatus: 'PAID', remainingCounts: extraValues.remainingCounts, tenantId, createdAt: at(`${signed}T15:00`), createdBy: front.id,
     }).returning();
     await tx.insert(payments).values({
@@ -161,6 +162,7 @@ export async function seedDemo(tx: DbTransaction, tenantId: string) {
     const [c] = await tx.insert(contracts).values({
       contractNo: `CON${String(++contractSeq).padStart(6, '0')}`, memberId: member.id, planId: p.id, branchId: t.branch.id, status: t.cstatus ?? 'ACTIVE',
       signDate: t.sign, startDate: t.sign, originalEndDate: end, endDate: end, totalAmount: String(total), paidAmount: String(total), paymentStatus: 'PAID',
+      soldCounts: p.planType === 'COUNT_BASED' ? p.classCounts : null,
       remainingCounts: p.planType === 'COUNT_BASED' ? Math.floor((p.classCounts ?? 10) * 0.6) : undefined, tenantId, createdAt: at(`${t.sign}T15:00`), createdBy: front.id,
     }).returning();
     const rows: { amount: string; type: 'INCOME' | 'REFUND'; date: string }[] = dates.map((d) => ({ amount: p.price!, type: 'INCOME', date: d }));
