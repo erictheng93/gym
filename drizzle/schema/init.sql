@@ -325,6 +325,7 @@ CREATE TABLE "contracts" (
 	"sales_person_id" uuid,
 	"status" varchar(20) DEFAULT 'published' NOT NULL,
 	"sign_date" date,
+	"review_delivered_on" date,
 	"start_date" date NOT NULL,
 	"original_end_date" date NOT NULL,
 	"end_date" date NOT NULL,

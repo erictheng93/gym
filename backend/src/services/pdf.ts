@@ -48,6 +48,7 @@ export interface ContractData {
   branchName: string;
   branchAddress?: string;
   createdAt: string;
+  reviewDeliveredOn?: string | null;
   /** The member's signature PNG as a data: URI */
   signatureDataUri?: string;
   representativeDataUri?: string;
@@ -137,6 +138,10 @@ export type ContractDocument = { memberVersion: string; data: ContractData; birt
 const money = (value: number) => 'NT$ ' + value.toLocaleString('en-US');
 
 export function contractSummary(data: ContractData): SummaryRow[] {
+  const delivered = data.reviewDeliveredOn && new Date(data.reviewDeliveredOn);
+  const review = delivered
+    ? `本契約於中華民國 ${delivered.getUTCFullYear() - 1911} 年 ${delivered.getUTCMonth() + 1} 月 ${delivered.getUTCDate()} 日交由消費者審閱`
+    : '尚未交付';
   return [
     { label: '合約編號', value: data.contractNo },
     { label: '會員姓名', value: data.memberName },
@@ -149,6 +154,7 @@ export function contractSummary(data: ContractData): SummaryRow[] {
     { label: '簽約分店', value: data.branchName },
     { label: '分店地址', value: data.branchAddress },
     { label: '合約金額', value: money(data.totalAmount) },
+    { label: '契約審閱', value: review },
   ].map(({ label, value }) => ({ label, value: value || '—' }));
 }
 
@@ -168,18 +174,18 @@ export function previewContract(planType: string, body: string) {
   const data: ContractData = {
     contractNo: 'PREVIEW', memberName: '陳小晴', memberCode: 'DEMO001', memberPhone: '0900000000',
     planName: count ? '示範教練課' : '示範會籍', planType, startDate: '2030-01-01', endDate: count ? '2030-03-12' : '2031-01-01',
-    totalAmount: 12000, branchName: '示範分店', branchAddress: '示範路一號', createdAt: '2030-01-01',
+    totalAmount: 12000, branchName: '示範分店', branchAddress: '示範路一號', createdAt: '2029-12-28', reviewDeliveredOn: '2029-12-28',
   };
   const text = termText(body, data, { address: '範例路二號', maskedId: '****0000', soldCounts: count ? 10 : null,
     signDate: data.startDate, salesPerson: '林小明' });
   return { data, text };
 }
 
-export async function loadContractDocument(contractId: string, tenantId: string, branchIds: string[], today = localToday()): Promise<ContractDocument | null> {
+export async function loadContractDocument(contractId: string, tenantId: string, branchIds: string[], draftSignDate: string | null = localToday()): Promise<ContractDocument | null> {
   // One statement keeps the rendered terms, birthday and PDF header on the same database snapshot.
   const [row] = await db.select({
     contractNo: contracts.contractNo, startDate: contracts.startDate, endDate: contracts.endDate, createdAt: contracts.createdAt,
-    status: contracts.status, signDate: contracts.signDate, totalAmount: contracts.totalAmount, soldCounts: contracts.soldCounts,
+    status: contracts.status, signDate: contracts.signDate, reviewDeliveredOn: contracts.reviewDeliveredOn, totalAmount: contracts.totalAmount, soldCounts: contracts.soldCounts,
     memberId: members.id, memberName: members.fullName, memberCode: members.memberCode, memberPhone: members.phone,
     memberEmail: members.email, birthday: members.birthday, address: members.address, idNumber: members.idNumber,
     branchName: branches.name, branchAddress: branches.address, planName: membershipPlans.name, planType: membershipPlans.planType,
@@ -201,7 +207,7 @@ export async function loadContractDocument(contractId: string, tenantId: string,
     contractNo: row.contractNo, memberName: row.memberName, memberCode: row.memberCode, memberPhone: row.memberPhone,
     memberEmail: row.memberEmail ?? undefined, planName: row.planName, planType: row.planType, startDate: row.startDate,
     endDate: row.endDate, totalAmount: Number(row.totalAmount), branchName: row.branchName, branchAddress: row.branchAddress ?? undefined,
-    createdAt: row.createdAt?.toISOString() ?? row.startDate,
+    createdAt: row.createdAt?.toISOString() ?? row.startDate, reviewDeliveredOn: row.reviewDeliveredOn,
   };
   const { template, birthday, memberVersion } = row;
   if (!template) return { memberVersion, data, birthday, terms: null };
@@ -213,7 +219,7 @@ export async function loadContractDocument(contractId: string, tenantId: string,
       maskedId = '****';
     }
   }
-  const signDate = row.status === 'DRAFT' ? today : row.signDate;
+  const signDate = row.status === 'DRAFT' ? draftSignDate : row.signDate;
   const text = termText(template.body, data, { address: row.address, salesPerson: row.salesPerson, soldCounts: row.soldCounts, signDate, maskedId });
   const summary = contractSummary(data);
   // Consent follows the document. Row versions are checked separately at write time.
@@ -236,7 +242,8 @@ export async function generateContractPdf(contractId: string, tenantId: string, 
       return file?.mimeType === 'application/pdf' ? { success: true, buffer: file.data }
         : { success: false, error: '暫時無法讀取已簽署的合約 PDF' };
     }
-    const document = await loadContractDocument(contractId, tenantId, branchIds);
+    // An unsigned draft has no signing date yet, even on the day it is downloaded.
+    const document = await loadContractDocument(contractId, tenantId, branchIds, null);
     if (!document) return { success: false, error: 'Contract not found', notFound: true };
     return { success: true, buffer: await renderContractPdf(document) };
   } catch (error) {
@@ -384,9 +391,10 @@ export function generateContractHtml(data: ContractData, terms?: { text: string;
       </div>
       <div class="section">
         <div class="section-title">合約內容</div>
-        ${summary.slice(5, -1).map(infoRow).join('')}
+        ${summary.slice(5, -2).map(infoRow).join('')}
       </div>
-      <div class="total-amount">${line(summary.at(-1)!)}</div>
+      <div class="total-amount">${line(summary.at(-2)!)}</div>
+      ${infoRow(summary.at(-1)!)}
 
       <div class="terms">
         <strong>合約條款</strong>

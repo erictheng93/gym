@@ -1,6 +1,7 @@
-import { CONTRACT_RETURNING, lockContract, resumeContract } from '../services/contract-resume.js';
+import { CONTRACT_RETURNING, lockContract, resumeContract, utcDaysBetween } from '../services/contract-resume.js';
 import { recordExport } from '../services/audit-context.js';
 import { getSystemSettings } from '../services/system-settings.js';
+import { signableOn } from '../services/contract-review.js';
 import { activeTemplateId, guardianRequired } from '../services/contract-terms.js';
 import { contactPhoneSchema } from '../services/member-phone.js';
 import { InvalidPdfImageError, renderContractPdf, loadContractDocument } from '../services/pdf.js';
@@ -369,6 +370,41 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
   });
 });
 
+function canSign(contract: Pick<typeof contracts.$inferSelect, 'status' | 'contractPdf'>) {
+  return contract.status === 'DRAFT' || (!contract.contractPdf && ['ACTIVE', 'PAUSED'].includes(contract.status));
+}
+
+app.post('/:id/review-delivery', async c => {
+  const id = c.req.param('id');
+  if (!UUID_SCHEMA.safeParse(id).success) return c.json({ success: false, error: '合約不存在' }, 404);
+  const tenantId = c.get('tenantId')!;
+  const branchIds = await getStaffBranchIds(c);
+  const document = await loadContractDocument(id, tenantId, branchIds);
+  if (!document) return c.json({ success: false, error: '會員不在您可管理的分店，請由管理員協助' }, 404);
+  if (!document.terms) return c.json({ success: false, error: '尚未設定合約範本，請管理員先完成設定' }, 400);
+  const { templateId } = document.terms;
+
+  return db.transaction(async tx => {
+    const contract = await lockContract(tx, id, tenantId, branchIds);
+    if (!contract) return c.json({ success: false, error: '合約不存在' }, 404);
+    if (contract.contractPdf || !canSign(contract)) {
+      return c.json({ success: false, error: '此合約已簽名或狀態不允許交付' }, 400);
+    }
+    const today = localToday();
+    const first = signableOn(today);
+    const shift = contract.status === 'DRAFT' && contract.startDate < first ? utcDaysBetween(contract.startDate, first) : 0;
+    const [updated] = await tx.update(contracts).set({
+      reviewDeliveredOn: today, templateId: contract.templateId ?? templateId, updatedAt: new Date(),
+      ...(shift ? {
+        startDate: first,
+        endDate: addDays(contract.endDate, shift),
+        originalEndDate: addDays(contract.originalEndDate, shift),
+      } : {}),
+    }).where(eq(contracts.id, id)).returning(CONTRACT_RETURNING);
+    return c.json({ success: true, data: updated });
+  });
+});
+
 app.get('/:id/terms', async c => {
   const id = c.req.param('id');
   if (!UUID_SCHEMA.safeParse(id).success) return c.json({ success: false, error: '合約不存在' }, 404);
@@ -436,10 +472,12 @@ app.get('/:id', async (c) => {
     })
     : null;
 
+  const deliveredOn = contract.contract.reviewDeliveredOn;
   return c.json({
     success: true,
     data: {
       ...contract,
+      review: canSign(contract.contract) ? { deliveredOn, signableOn: signableOn(deliveredOn ?? localToday()) } : null,
       signatureUrl,
       renewalStartDate: renewalStart,
       requireContractSignature: (await getSystemSettings(tenantId)).businessSettings.requireContractSignature,
@@ -1377,7 +1415,7 @@ app.post('/:id/signature', zValidator('json', z.unknown()), async (c) => {
   const [existing] = await db.select({ ...CONTRACT_STATUS_CHECK_SELECT, guardianSignature: contracts.guardianSignature, version: sql<string>`xmin::text` })
     .from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds)));
   if (!existing) return c.json({ success: false, error: '合約不存在' }, 404);
-  if (existing.status !== 'DRAFT' && (!['ACTIVE', 'PAUSED'].includes(existing.status ?? '') || existing.contractPdf)) {
+  if (!canSign(existing)) {
     return c.json({ success: false, error: '此合約已簽名或狀態不允許簽名' }, 400);
   }
 
@@ -1385,6 +1423,10 @@ app.post('/:id/signature', zValidator('json', z.unknown()), async (c) => {
   const document = await loadContractDocument(id, tenantId, branchIds, today);
   if (!document) return c.json({ success: false, error: '會員不在您可管理的分店，請由管理員協助' }, 404);
   if (!document.terms) return c.json({ success: false, error: '尚未設定合約範本，請管理員先完成設定' }, 400);
+  const deliveredOn = document.data.reviewDeliveredOn;
+  if (!deliveredOn) return c.json({ success: false, error: '請先交付合約給會員審閱' }, 400);
+  const first = signableOn(deliveredOn);
+  if (today < first) return c.json({ success: false, error: `審閱期未滿，最早 ${first} 可簽名` }, 400);
   const needsGuardian = guardianRequired(document.birthday, today);
   if (needsGuardian === null) return c.json({ success: false, error: '請先補上會員生日再簽約' }, 400);
   const parsed = consentSchema.safeParse(c.req.valid('json'));

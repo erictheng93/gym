@@ -297,6 +297,7 @@ export const contracts = pgTable('contracts', {
   salesPersonId: uuid('sales_person_id').references(() => employees.id),
   status: varchar('status', { length: 20 }).notNull().default('published').$type<typeof CONTRACT_STATUS[number]>(),
   signDate: date('sign_date'),
+  reviewDeliveredOn: date('review_delivered_on'),
   startDate: date('start_date').notNull(),
   originalEndDate: date('original_end_date').notNull(),
   endDate: date('end_date').notNull(),

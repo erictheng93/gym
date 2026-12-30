@@ -439,7 +439,7 @@ app.post('/:id/use', zValidator('json', useCouponSchema), async (c) => {
       discountAmount: String(discountAmount),
       usedAt: new Date(),
     }).returning(COUPON_USAGE_RETURNING);
-    await tx.update(contracts).set({ totalAmount: (amount - discountAmount).toFixed(2), updatedAt: new Date() })
+    await tx.update(contracts).set({ totalAmount: (amount - discountAmount).toFixed(2), reviewDeliveredOn: null, updatedAt: new Date() })
       .where(eq(contracts.id, contractId));
     await recalculateContractPayment(tx, contractId, tenantId); // a full discount leaves nothing to pay
 

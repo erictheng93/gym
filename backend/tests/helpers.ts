@@ -1,10 +1,11 @@
 import { db, users, employees, branches, tenants, members, contracts, contractTemplates, membershipPlans, sessions, jobTitles, checkIns, classes, classSessions, bookings, classReviews, notifications, contractLogs, coachMemberAssignments, teachingMaterials, lessonPlans, coachNotes } from '../src/db/index.js';
 import { hash } from '@node-rs/argon2';
-import { eq, and, or } from 'drizzle-orm';
+import { eq, and, or, isNull } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
-import { localToday } from '../src/utils/report-dates.js';
+import { REVIEW_DAYS } from '../src/services/contract-review.js';
+import { addDays, localToday } from '../src/utils/report-dates.js';
 
 // Test tenant and branch IDs
 export const TEST_TENANT_ID = '00000000-0000-4000-8000-000000000001';
@@ -451,6 +452,8 @@ export function createAuthClient(token: string) {
 export const SIGNATURE_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 export async function signatureBody(contractId: string, token: string, overrides: object = {}) {
+  await db.update(contracts).set({ reviewDeliveredOn: addDays(localToday(), -(REVIEW_DAYS + 1)) })
+    .where(and(eq(contracts.id, contractId), isNull(contracts.reviewDeliveredOn)));
   const response = await authRequest('/api/contracts/' + contractId + '/terms', { token });
   const { data } = await response.json();
   return { image: SIGNATURE_PNG, representativeImage: SIGNATURE_PNG, termsAccepted: true, termsDigest: data?.terms?.digest, ...overrides };

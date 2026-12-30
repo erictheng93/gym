@@ -13,6 +13,7 @@ export const CONTRACT_RETURNING = {
   salesPersonId: contracts.salesPersonId,
   status: contracts.status,
   signDate: contracts.signDate,
+  reviewDeliveredOn: contracts.reviewDeliveredOn,
   startDate: contracts.startDate,
   originalEndDate: contracts.originalEndDate,
   endDate: contracts.endDate,
@@ -34,12 +35,15 @@ export const CONTRACT_RETURNING = {
 
 const CONTRACT_LOCK_SELECT = {
   id: contracts.id,
+  templateId: contracts.templateId,
   contractNo: contracts.contractNo,
   branchId: contracts.branchId,
   memberId: contracts.memberId,
   planId: contracts.planId,
   salesPersonId: contracts.salesPersonId,
   status: contracts.status,
+  startDate: contracts.startDate,
+  originalEndDate: contracts.originalEndDate,
   endDate: contracts.endDate,
   remainingCounts: contracts.remainingCounts,
   totalAmount: contracts.totalAmount,
@@ -60,7 +64,7 @@ export async function lockContract(tx: DbTransaction, id: string, tenantId: stri
 }
 
 /** Whole days from a to b (end-exclusive), both YYYY-MM-DD, in UTC */
-function utcDaysBetween(a: string, b: string) {
+export function utcDaysBetween(a: string, b: string) {
   return Math.round((Date.parse(b) - Date.parse(a)) / (1000 * 60 * 60 * 24));
 }
 

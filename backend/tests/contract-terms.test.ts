@@ -1,14 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, contracts, contractTemplates, members, membershipPlans, users, branches } from '../src/db/index.js';
 import { renderTerms, TERM_FIELDS, type TermValues } from '../src/services/contract-terms.js';
-import { generateContractHtml, loadContractDocument } from '../src/services/pdf.js';
+import { generateContractHtml, generateContractPdf, loadContractDocument } from '../src/services/pdf.js';
 import { encryptField } from '../src/services/personal-data.js';
 import { localToday } from '../src/utils/report-dates.js';
 import { SIGNATURE_PNG, cleanupTestFixtures, createTestFixtures, createAuthClient, getAuthToken, TEST_BRANCH_ID as branchId,
   TEST_TENANT_ID as tenantId, TEST_CONTRACT_ID as id, TEST_MEMBER_ID as memberId, TEST_PLAN_ID, TEST_COUNT_PLAN_ID,
   TEST_CONTRACT_B_ID, TEST_USER_ID } from './helpers.js';
+
+const setContent = vi.hoisted(() => vi.fn());
+vi.mock('puppeteer-core', () => ({
+  default: { launch: async () => ({
+    connected: true, close: vi.fn(),
+    newPage: async () => ({
+      setJavaScriptEnabled: vi.fn(), setRequestInterception: vi.fn(), on: vi.fn(),
+      setContent, $$eval: vi.fn(), pdf: async () => new Uint8Array([37, 80, 68, 70]), close: vi.fn(),
+    }),
+  }) },
+}));
 
 let api: ReturnType<typeof createAuthClient>;
 beforeEach(async () => {
@@ -61,6 +72,7 @@ it('shows every printed summary row in order, and links the signed page to the c
     { label: '簽約分店', value: 'Test Branch' },
     { label: '分店地址', value: '—' },
     { label: '合約金額', value: 'NT$ 1,000' },
+    { label: '契約審閱', value: '尚未交付' },
   ]);
   const unsigned = generateContractHtml(document!.data, terms);
   const html = generateContractHtml({ ...document!.data, signatureDataUri: SIGNATURE_PNG, representativeDataUri: SIGNATURE_PNG }, terms);
@@ -73,6 +85,22 @@ it('shows every printed summary row in order, and links the signed page to the c
     expect(page).not.toMatch(/已閱讀|已審閱|同意/);
   }
   expect(html).toContain('break-after: avoid');
+});
+
+it('prints delivery in ROC years and leaves the draft signing date blank only on the downloaded PDF', async () => {
+  await publish('虛構簽約日：{{簽約日}}');
+  const draft = await create();
+  await db.update(contracts).set({ reviewDeliveredOn: '2027-01-05' }).where(eq(contracts.id, draft));
+  const { terms } = await read(draft);
+  const value = '本契約於中華民國 116 年 1 月 5 日交由消費者審閱';
+  expect(terms.summary.at(-1)).toEqual({ label: '契約審閱', value });
+  expect(terms.text).toBe('虛構簽約日：' + localToday());
+  expect((await generateContractPdf(draft, tenantId, [branchId])).success).toBe(true);
+  const html = setContent.mock.lastCall![0];
+  expect(html).toContain(value);
+  expect(html).toContain('虛構簽約日：—');
+  expect(html).toContain('<div class="total-amount">合約金額：NT$ 9,999</div>');
+  expect(html).not.toMatch(/已閱讀|已審閱|同意/);
 });
 
 it('shares literal terms between API and escaped HTML, masks ID and rounds unit prices', async () => {

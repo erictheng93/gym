@@ -36,6 +36,35 @@ afterEach(async () => {
 });
 afterAll(async () => { vi.unstubAllEnvs(); await pdf.closeBrowser(); });
 
+it('rejects an undelivered contract before parsing signatures or storing files', async () => {
+  const response = await api.post(path + '/signature', {});
+  expect(response.status).toBe(400);
+  expect((await response.json()).error).toBe('請先交付合約給會員審閱');
+  expect(await saved()).toHaveLength(0);
+});
+
+it.each([0, 3, 4])('enforces the review boundary %i days after delivery', async days => {
+  await db.update(contracts).set({ reviewDeliveredOn: addDays(today, -days) }).where(eq(contracts.id, id));
+  const response = await sign();
+  if (days === 4) {
+    expect(response.status).toBe(200);
+  } else {
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe('審閱期未滿，最早 ' + addDays(today, 4 - days) + ' 可簽名');
+    expect(await saved()).toHaveLength(0);
+  }
+});
+
+it('rejects old consent after redelivery even once the new review period is over', async () => {
+  await db.update(contracts).set({ reviewDeliveredOn: addDays(today, -6), startDate: addDays(today, 10) }).where(eq(contracts.id, id));
+  const body = await signatureBody(id, token);
+  expect((await api.post(path + '/review-delivery', {})).status).toBe(200);
+  expect((await api.post(path + '/signature', body)).status).toBe(400);
+  await db.update(contracts).set({ reviewDeliveredOn: addDays(today, -4) }).where(eq(contracts.id, id));
+  expect((await api.post(path + '/signature', body)).status).toBe(409);
+  expect(await saved()).toHaveLength(0);
+});
+
 it('uses the actual draft signing date and ignores an adult guardian', async () => {
   expect((await read()).terms.text).toContain(today);
   expect((await sign({ guardian })).status).toBe(200);
@@ -214,6 +243,15 @@ it('checks the recipient age on a transferred contract', async () => {
   const result = await api.post(path + '/transfer', { toMemberId: recipient });
   expect(result.status).toBe(201);
   const next = (await result.json()).data.contract.id;
+  const nextPath = '/api/contracts/' + next;
+  const before = (await (await api.get(nextPath)).json()).data.contract;
+  const delivery = await api.post(nextPath + '/review-delivery', {});
+  expect(delivery.status).toBe(200);
+  expect((await delivery.json()).data).toMatchObject({ startDate: before.startDate, endDate: before.endDate, originalEndDate: before.originalEndDate });
+  const early = await api.post(nextPath + '/signature', await signatureBody(next, token));
+  expect(early.status).toBe(400);
+  expect((await early.json()).error).toContain('審閱期未滿');
+  await db.update(contracts).set({ reviewDeliveredOn: addDays(today, -4) }).where(eq(contracts.id, next));
   const rejected = await api.post('/api/contracts/' + next + '/signature', await signatureBody(next, token));
   expect(rejected.status).toBe(400);
   expect((await rejected.json()).error).toContain('法定代理人');
