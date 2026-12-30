@@ -74,7 +74,7 @@ async function save() {
   saving.value = true
   error.value = ''
   try {
-    const state = await api.link(doc.id, doc.linked ? null : contractId.value, reason.value.trim())
+    const state = await api.link(doc.id, doc.linked ? null : contractId.value, reason.value.trim(), doc.version)
     Object.assign(doc, state)
     contractId.value = reason.value = ''
     // Reading the document again would record an extra audit event.

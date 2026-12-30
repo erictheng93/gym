@@ -116,8 +116,8 @@ export function legacyContractRow(overrides?: { memberId?, tenantId?, content?: 
 | 路由 | 權限 | 回傳 |
 |---|---|---|
 | `GET /api/members/:id/legacy-contracts` | 可看該會員者 | `{ id, title, signedAt, linked: boolean }[]`，依 `signedAt`、`id` 由新到舊 |
-| `GET /api/members/:id/legacy-contracts/:docId` | `requireRole('admin', 'manager')` | 上列欄位加 `content: string`、`signature: { x: number; y: number }[][] \| null`、`coachName: string \| null`、`createdAt`、`updatedAt`、`linkReason: string \| null`、`contract: { id, contractNo } \| null` |
-| `PUT /api/members/:id/legacy-contracts/:docId/link` | `requireRole('admin', 'manager')` | 收 `{ contractId: uuid \| null, reason }`，回更新後的 `{ linked, linkReason, contract }` |
+| `GET /api/members/:id/legacy-contracts/:docId` | `requireRole('admin', 'manager')` | 上列欄位加 `content: string`、`signature: { x: number; y: number }[][] \| null`、`version: string`、`coachName: string \| null`、`createdAt`、`updatedAt`、`linkReason: string \| null`、`contract: { id, contractNo } \| null` |
+| `PUT /api/members/:id/legacy-contracts/:docId/link` | `requireRole('admin', 'manager')` | 收 `{ contractId: uuid \| null, reason, expectedVersion?: string }`，回更新後的 `{ linked, linkReason, contract, version }` |
 
 **實作要點**
 - 三個路由都先確認會員在可管理範圍內，否則 404「會員不存在」。文件以 `id`、`memberId`、`tenantId` 三個條件查，查不到回 404「歷史合約不存在」。網址的 ID 都用 uuid 驗證並轉小寫。
@@ -126,7 +126,8 @@ export function legacyContractRow(overrides?: { memberId?, tenantId?, content?: 
 - 正文無法解密時回 500「歷史合約無法解密，請聯絡系統管理員」，日誌只記文件 ID。
 - `contract` 只在該合約屬於可管理分店時回傳；`linked` 為 `true` 而 `contract` 為 `null`，代表連到其他分店的合約。
 - `reason` 去除前後空白後 1–500 字，連結與解除都必填，存進 `link_reason`。
-- 連結在同一交易：先以 `for('update')` 鎖住文件，再檢查：
+- 連結在同一交易：先以 `for('share')` 鎖住可管理的會員，避免等待時轉店，再以 `for('update')` 鎖住文件並檢查：
+  - 後台每次送出都帶上次取得的 `version` 作為 `expectedVersion`。比對文件的 `xmin`，不同時回 409，避免舊視窗解除別人剛換上的合約。直接呼叫 API 未帶版本時仍檢查連結狀態。
   - 已有連結又送 `contractId`，或沒有連結卻送 `null`：409「連結已變更，請關閉後重新開啟」。畫面正常操作不會送出這兩種，只有別人先改過才會發生。
   - 合約不是這位會員的，或不在可管理分店：400「請選擇這位會員的合約」。兩種情況訊息相同，不透露其他合約是否存在。
 - 只更新 `contract_id` 與 `link_reason`，**不更新 `updated_at`**。不寫合約紀錄，也不動合約。
@@ -160,6 +161,8 @@ export function legacyContractRow(overrides?: { memberId?, tenantId?, content?: 
 | 連結同會員的合約，解除，再連另一份 | 都是 200，回傳更新後的連結，沒有新增 `read` 紀錄；合約的堂數、金額、期限、狀態與 `updated_at` 不變，文件的 `updated_at` 不變 |
 | 已連結時直接改連 | 409，維持原連結 |
 | 兩位店長同時連結到不同合約 | 一個 200、一個 409 |
+| 會員轉出分店後，原店長的連結請求才取得鎖 | 404，文件不變 |
+| 另一位店長已解除並改連，舊視窗再次解除 | 409，保留新連結 |
 | 連到其他會員的合約、其他分店的合約、不存在的合約 | 都是 400，訊息相同 |
 | 理由為空白、501 字，或沒有送 | 400 |
 | 已連到其他分店合約時讀全文 | `linked` 為 `true`，`contract` 為 `null` |

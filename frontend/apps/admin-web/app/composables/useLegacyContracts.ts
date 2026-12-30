@@ -8,6 +8,7 @@ export interface LegacySummary {
 }
 
 interface LinkState {
+  version: string
   linked: boolean
   contract: { id: string; contractNo: string } | null
   linkReason: string | null
@@ -32,7 +33,7 @@ export function useLegacyContracts(memberId: string) {
   return {
     list: () => request<LegacySummary[]>(''),
     read: (id: string) => request<LegacyDocument>('/' + id),
-    link: (id: string, contractId: string | null, reason: string) =>
-      request<LinkState>('/' + id + '/link', { method: 'PUT', body: { contractId, reason } })
+    link: (id: string, contractId: string | null, reason: string, expectedVersion: string) =>
+      request<LinkState>('/' + id + '/link', { method: 'PUT', body: { contractId, reason, expectedVersion } })
   }
 }

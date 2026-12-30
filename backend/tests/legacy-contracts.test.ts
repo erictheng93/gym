@@ -18,8 +18,8 @@ const second = randomUUID(), other = randomUUID(), branch = randomUUID();
 const title = '虛構簽約標題';
 let token: string, api: ReturnType<typeof createAuthClient>, id: string, path: string;
 const role = (role: 'manager' | 'admin' | 'staff' | 'vice_manager') => db.update(users).set({ role }).where(eq(users.id, userId));
-const link = (target: string | null, reason = ' 核對文件 ', url = path) =>
-  authRequest(url + '/link', { token, method: 'PUT', body: JSON.stringify({ contractId: target, reason }) });
+const link = (target: string | null, reason = ' 核對文件 ', url = path, expectedVersion?: string) =>
+  authRequest(url + '/link', { token, method: 'PUT', body: JSON.stringify({ contractId: target, reason, expectedVersion }) });
 const logs = (action: 'read' | 'update') => db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, id), eq(auditLogs.action, action)));
 const saved = async () => (await db.select().from(docs).where(eq(docs.id, id)))[0]!;
 const history = async (action: string) => (await (await api.get('/api/audit-logs?action=' + action + '&resourceId=' + id)).json()).data;
@@ -50,6 +50,7 @@ afterEach(async () => {
 
 it('limits front desk lists to summaries, newest first, without recording reads', async () => {
   await role('staff');
+  expect((await (await api.get(list.replace(memberId, other))).json()).data).toEqual([]);
   const newer = legacyContractRow({ title: '新文件', signedAt: new Date('2023-02-01') });
   await db.insert(docs).values(newer);
   const res = await api.get(list);
@@ -76,7 +77,7 @@ it('returns exact text and coordinates only, recording each successful read unde
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('private, no-store');
     expect((await res.json()).data).toEqual({
-      id, title, content, signature: [[{ x: -9.5, y: 3 }], [{ x: 0, y: -200 }, { x: 30, y: 15 }]],
+      id, title, content, version: expect.any(String), signature: [[{ x: -9.5, y: 3 }], [{ x: 0, y: -200 }, { x: 30, y: 15 }]],
       coachName: 'Test Admin', linked: false, contract: null, linkReason: null,
       createdAt: '2020-12-31T17:00:00.000Z', updatedAt: '2020-12-31T17:00:00.000Z', signedAt: '2020-12-31T17:00:00.000Z',
     });
@@ -160,7 +161,7 @@ it('links, unlinks and relinks without changing source timestamps or either cont
   expect((await link(null)).status).toBe(409);
   const res = await link(contractId);
   expect(res.status).toBe(200);
-  expect((await res.json()).data).toEqual({ linked: true, linkReason: '核對文件', contract: { id: contractId, contractNo: 'C000001' } });
+  expect((await res.json()).data).toEqual({ version: expect.any(String), linked: true, linkReason: '核對文件', contract: { id: contractId, contractNo: 'C000001' } });
   expect((await link(second)).status).toBe(409);
   expect((await saved()).contractId).toBe(contractId);
   const [entry] = await logs('update');
@@ -168,7 +169,7 @@ it('links, unlinks and relinks without changing source timestamps or either cont
   expect(await history('update')).toMatchObject([{ subject: 'Test Member' }]);
   expect((await revert(entry!.operationId!)).status).toBe(400);
   expect((await link(null, '   ')).status).toBe(400);
-  expect((await (await link(null, '解除理由')).json()).data).toEqual({ linked: false, linkReason: '解除理由', contract: null });
+  expect((await (await link(null, '解除理由')).json()).data).toEqual({ version: expect.any(String), linked: false, linkReason: '解除理由', contract: null });
   expect((await link(second)).status).toBe(200);
   expect(await saved()).toEqual({ ...original, contractId: second, linkReason: '核對文件' });
   expect(await currentContracts()).toEqual(before);
@@ -188,6 +189,25 @@ it('checks link state after waiting for another manager to commit', async () => 
   );
   expect(res.status).toBe(409);
   expect((await saved()).contractId).toBe(contractId);
+});
+
+it('cannot link after the member moves out of scope while the document is locked', async () => {
+  const res = await whileUncommitted(async tx => {
+    await tx.select().from(docs).where(eq(docs.id, id)).for('update');
+    await tx.update(members).set({ branchId: branch }).where(eq(members.id, memberId));
+  }, () => link(contractId));
+  expect(res.status).toBe(404);
+  expect((await saved()).contractId).toBeNull();
+});
+
+it('rejects a stale unlink even when the replacement is also linked', async () => {
+  await link(contractId);
+  const { version } = (await (await api.get(path)).json()).data;
+  expect((await link(null, '調整', path, version)).status).toBe(200);
+  const replacement = (await (await link(second)).json()).data;
+  expect((await link(null, '舊畫面', path, version)).status).toBe(409);
+  expect((await saved()).contractId).toBe(second);
+  expect((await link(null, '新畫面', path, replacement.version)).status).toBe(200);
 });
 
 it('rejects missing, blank and oversized link reasons', async () => {

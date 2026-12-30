@@ -9,7 +9,7 @@ vi.mock('~/composables/core/useFetch', () => ({ useFetch: () => ({ apiFetch: api
 const date = '2022-12-31T17:00:01Z'
 const row = { id: 'a', title: '虛構標題', signedAt: date, linked: false }
 const doc = {
-  ...row, coachName: '吳教練', createdAt: date, updatedAt: date, contract: null, linkReason: null,
+  ...row, version: '101', coachName: '吳教練', createdAt: date, updatedAt: date, contract: null, linkReason: null,
   content: '虛構正文\n<b>第二行</b>', signature: [[{ x: -20, y: 30 }], [{ x: 0, y: -5 }, { x: 50, y: 10 }]]
 }
 const contract = { id: 'c', contractNo: 'C100', plan: { name: '套票' }, startDate: '2023-01-03', soldCounts: 8 } as ContractView
@@ -98,7 +98,7 @@ it('links and unlinks, refreshing summaries without recording any more reads', a
   await click('連結合約')
   expect(button('關閉').element.disabled).toBe(true)
   expect(button('連結合約').element.disabled).toBe(true)
-  resolve({ data: { contract, linked: true, linkReason: '核對' } })
+  resolve({ data: { contract, version: '102', linked: true, linkReason: '核對' } })
   await flushPromises()
   expect(w.get('a').attributes('href')).toBe('/contracts/c')
   expect(w.text()).toContain('核對')
@@ -108,8 +108,8 @@ it('links and unlinks, refreshing summaries without recording any more reads', a
   await click('解除連結')
   expect(w.find('select').exists()).toBe(true)
   expect(calls(read + '/link').map(([, options]) => options)).toEqual([
-    { method: 'PUT', body: { contractId: 'c', reason: '核對' } },
-    { method: 'PUT', body: { contractId: null, reason: '更正' } }
+    { method: 'PUT', body: { contractId: 'c', reason: '核對', expectedVersion: '101' } },
+    { method: 'PUT', body: { contractId: null, reason: '更正', expectedVersion: '102' } }
   ])
   expect(calls(list)).toHaveLength(3)
   expect(calls(read)).toHaveLength(1)

@@ -116,6 +116,7 @@ export function auditValue(resourceType: string, field: string, value: unknown):
   if (typeof value === 'boolean') return value ? '是' : '否'
   if (typeof value === 'object') return JSON.stringify(value)
   const text = String(value)
+  if (field === 'link_reason') return text
   if (/^v\d+\.[\w-]{39,}$/.test(text)) return '已加密'
   if (/^\d{4}-\d\d-\d\dT\d\d:/.test(text)) return time.format(new Date(text))
   const labels: Record<string, string> | undefined = field === 'status' ? statusLabels[resourceType] : field === 'type' && resourceType === 'payments' ? LABELS.PAYMENT_TYPE : valueLabels[field]
