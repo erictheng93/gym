@@ -229,7 +229,7 @@ export const contractFlows: RevertFlows = {
     const ids = [ctx.params[0]!, created.id];
     const owners = await tx.select({ id: contracts.id, memberId: contracts.memberId }).from(contracts)
       .where(and(inArray(contracts.id, ids), eq(contracts.tenantId, tenantId))).orderBy(asc(contracts.memberId));
-    for (const owner of owners) await prepareContractBookings(tx, { tenantId, memberId: owner.memberId, contractId: owner.id });
+    await prepareContractBookings(tx, ...owners.map(owner => ({ tenantId, memberId: owner.memberId, contractId: owner.id })));
     await tx.select({ id: contracts.id }).from(contracts).where(inArray(contracts.id, ids)).orderBy(desc(contracts.endDate), contracts.id).for('update');
     const [original, received] = [await lockContract(tx, ids[0]!, tenantId, ctx.branchIds), await lockContract(tx, ids[1]!, tenantId, ctx.branchIds)];
     if (!original || !received) throw new RevertError(404, '合約不存在');

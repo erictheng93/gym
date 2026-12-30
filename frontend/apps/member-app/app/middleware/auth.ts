@@ -1,3 +1,5 @@
+import { pendingPtInvite, ptInvitePath, savePtInvite } from '../utils/ptInvite'
+
 export default defineNuxtRouteMiddleware(async (to) => {
   // 不需要驗證的頁面
   const publicPages = ['/login']
@@ -15,6 +17,11 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const isAuthenticated = await checkAuth()
 
   if (!isAuthenticated) {
+    if (to.path === '/bookings') savePtInvite(to.query.join)
     return navigateTo('/login')
+  }
+  if (to.path === '/') {
+    const id = pendingPtInvite(true)
+    if (id) return navigateTo(ptInvitePath(id))
   }
 })

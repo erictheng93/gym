@@ -769,6 +769,7 @@ CREATE TABLE "membership_plans" (
 	"duration_months" integer,
 	"class_counts" integer,
 	"days_per_count" integer DEFAULT 7 NOT NULL,
+	"group_size" integer DEFAULT 1 NOT NULL,
 	"includes_group_classes" boolean DEFAULT true NOT NULL,
 	"price" numeric(12, 2) NOT NULL,
 	"allow_pause" boolean DEFAULT false NOT NULL,
@@ -781,6 +782,7 @@ CREATE TABLE "membership_plans" (
 	"tenant_id" uuid,
 	"branch_id" uuid,
 	CONSTRAINT "membership_plans_days_per_count_valid" CHECK ("membership_plans"."days_per_count" BETWEEN 1 AND 365),
+	CONSTRAINT "membership_plans_group_size_valid" CHECK ("membership_plans"."group_size" BETWEEN 1 AND 4),
 	CONSTRAINT "membership_plans_term_valid" CHECK ("membership_plans"."type" <> 'COUNT_BASED' OR "membership_plans"."class_counts"::bigint * "membership_plans"."days_per_count" <= 3650)
 );
 
@@ -899,6 +901,8 @@ CREATE TABLE "promotion_records" (
 
 CREATE TABLE "pt_sessions" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"group_id" uuid,
+	"group_size" integer DEFAULT 1 NOT NULL,
 	"tenant_id" uuid NOT NULL,
 	"branch_id" uuid NOT NULL,
 	"coach_id" uuid NOT NULL,
@@ -918,7 +922,9 @@ CREATE TABLE "pt_sessions" (
 	"cancelled_by_type" varchar(10),
 	"notes" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "pt_sessions_group_valid" CHECK (("pt_sessions"."group_id" IS NULL AND "pt_sessions"."group_size" = 1)
+    OR ("pt_sessions"."group_id" IS NOT NULL AND "pt_sessions"."group_size" BETWEEN 2 AND 4))
 );
 
 CREATE TABLE "push_subscriptions" (
@@ -1446,7 +1452,8 @@ CREATE INDEX "idx_promotion_records_effective_date" ON "promotion_records" USING
 CREATE INDEX "idx_pt_sessions_coach_date" ON "pt_sessions" USING btree ("coach_id","session_date");
 CREATE INDEX "idx_pt_sessions_member_date" ON "pt_sessions" USING btree ("member_id","session_date");
 CREATE INDEX "idx_pt_sessions_contract" ON "pt_sessions" USING btree ("contract_id");
-CREATE UNIQUE INDEX "uq_pt_sessions_booked_start" ON "pt_sessions" USING btree ("coach_id","session_date","start_time") WHERE "pt_sessions"."status" = 'BOOKED';
+CREATE UNIQUE INDEX "uq_pt_sessions_booked_start" ON "pt_sessions" USING btree ("coach_id","session_date","start_time") WHERE "pt_sessions"."status" = 'BOOKED' AND "pt_sessions"."group_id" IS NULL;
+CREATE UNIQUE INDEX "uq_pt_sessions_group_member" ON "pt_sessions" USING btree ("group_id","member_id") WHERE "pt_sessions"."group_id" IS NOT NULL AND "pt_sessions"."status" <> 'CANCELLED';
 CREATE INDEX "idx_push_subscriptions_member" ON "push_subscriptions" USING btree ("member_id");
 CREATE INDEX "idx_push_subscriptions_user" ON "push_subscriptions" USING btree ("user_id");
 CREATE UNIQUE INDEX "uq_revenue_targets_tenant_branch_month" ON "revenue_targets" USING btree ("tenant_id","branch_id","month");

@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
 import { and, count, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { z } from 'zod';
-import { branches, db, employees, members, PT_STATUS, ptSessions } from '../db/index.js';
+import { branches, contracts, db, employees, members, membershipPlans, PT_STATUS, ptSessions } from '../db/index.js';
 import { requireAuth, requireRole, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
-import { cancelPtSessions } from '../services/personal-training.js';
+import { cancelPtSessions, ptGroupCount } from '../services/personal-training.js';
 import { runPreviewable } from '../services/preview.js';
 import { zValidator } from '../utils/member-validator.js';
 
@@ -27,9 +27,12 @@ app.get('/', zValidator('query', filters), async c => {
     q.from ? gte(ptSessions.sessionDate, q.from) : undefined, q.to ? lte(ptSessions.sessionDate, q.to) : undefined);
   const [rows, totals] = await Promise.all([
     db.select({ id: ptSessions.id, sessionDate: ptSessions.sessionDate, startTime: ptSessions.startTime,
+      groupId: ptSessions.groupId, groupSize: ptSessions.groupSize, groupCount: ptGroupCount, planGroupSize: membershipPlans.groupSize,
       endTime: ptSessions.endTime, status: ptSessions.status, coachName: employees.fullName,
       memberName: members.fullName, branchName: branches.name, cancelReason: ptSessions.cancelReason, attendanceMethod: ptSessions.attendanceMethod })
       .from(ptSessions).innerJoin(employees, eq(employees.id, ptSessions.coachId))
+      .innerJoin(contracts, eq(contracts.id, ptSessions.contractId))
+      .innerJoin(membershipPlans, eq(membershipPlans.id, contracts.planId))
       .innerJoin(members, eq(members.id, ptSessions.memberId)).innerJoin(branches, eq(branches.id, ptSessions.branchId))
       .where(scope).orderBy(desc(ptSessions.sessionDate), ptSessions.startTime, ptSessions.id)
       .limit(q.limit).offset((q.page - 1) * q.limit),
@@ -42,6 +45,7 @@ app.get('/', zValidator('query', filters), async c => {
 const cancelBody = z.object({
   reason: z.string().trim().max(500).optional(),
   following: z.boolean().default(false),
+  wholeGroup: z.boolean().default(false),
   preview: z.boolean().default(false),
 });
 
@@ -51,10 +55,10 @@ app.post('/:id/cancel', requireRole('admin', 'manager'), zValidator('param', z.o
     const body = c.req.valid('json');
     const branchIds = await getStaffBranchIds(c);
     const result = await runPreviewable(body.preview, tx => cancelPtSessions(tx, id, {
-      by: 'STAFF', tenantId: c.get('tenantId')!, branchIds, reason: body.reason, following: body.following,
+      by: 'STAFF', tenantId: c.get('tenantId')!, branchIds, reason: body.reason, following: body.following, wholeGroup: body.wholeGroup,
     }));
     if (!result.ok) return c.json({ success: false, error: result.error, code: result.code }, result.status);
-    return c.json({ success: true, data: { ...result.session, dates: result.sessions.map(s => s.sessionDate) } });
+    return c.json({ success: true, data: { ...result.session, dates: [...new Set(result.sessions.map(s => s.sessionDate))], affected: result.sessions.length } });
   });
 
 export default app;

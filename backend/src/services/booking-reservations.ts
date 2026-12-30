@@ -41,6 +41,12 @@ export async function lockBookingContracts(tx: DbTransaction, contractIds: (stri
     .orderBy(desc(contracts.endDate), contracts.id).for('no key update');
 }
 
+// Keep the database lock order independent of which package a lesson spends first.
+export function inSpendOrder<T extends { id: string; endDate: string; groupSize: number }>(rows: T[], lessonSize: number): T[] {
+  return rows.sort((a, b) => Number(b.groupSize === lessonSize) - Number(a.groupSize === lessonSize)
+    || a.endDate.localeCompare(b.endDate) || a.id.localeCompare(b.id));
+}
+
 export function reservedClassCountsQuery(tx: Pick<DbTransaction, 'select'>, contractId: string | typeof contracts.id,
   excludingBookingId?: string, excludingPtSessionId?: string) {
   const reservedPt = tx.select({ count: sql<number>`count(*)` }).from(ptSessions)

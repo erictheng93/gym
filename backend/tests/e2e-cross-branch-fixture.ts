@@ -1,11 +1,11 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { hash } from '@node-rs/argon2';
-import { eq, or } from 'drizzle-orm';
+import { eq, inArray, or } from 'drizzle-orm';
 import { branches, coachAvailability, coachMemberAssignments, contractLogs, contracts, db, employeeBranches, employees,
   memberBranches, memberCredentials, members, membershipPlans, notifications, ptSessions, users } from '../src/db/index.js';
 import { addDays, localToday, REPORT_TIME_ZONE } from '../src/utils/report-dates.js';
 
-export async function createCrossBranchFixture(seedEmail: string) {
+export async function createCrossBranchFixture(seedEmail: string, withPartner = false) {
   const key = randomUUID().slice(0, 8);
   const today = localToday();
   const tomorrow = addDays(today, 1);
@@ -27,22 +27,29 @@ export async function createCrossBranchFixture(seedEmail: string) {
     const coachId = trainer.id;
     await tx.update(users).set({ employeeId: coachId }).where(eq(users.id, user.id));
     await tx.insert(employeeBranches).values({ tenantId, employeeId: coachId, otherBranchId: branch.id, canTeach: true });
-    const [student] = await tx.insert(members).values({ tenantId, branchId, memberCode: 'M' + key, fullName: '方小安',
-      phone: '09' + randomInt(10_000_000, 100_000_000), email: member.email, joinDate: today, status: 'ACTIVE' }).returning();
-    const memberId = student.id;
-    await tx.insert(memberCredentials).values({ memberId, passwordHash });
-    await tx.insert(memberBranches).values({ tenantId, memberId, otherBranchId: branch.id });
-    await tx.insert(coachMemberAssignments).values({ tenantId, coachId, memberId });
     const [plan] = await tx.insert(membershipPlans).values({ tenantId, branchId, name: '五堂教練課', code: 'P' + key,
       planType: 'COUNT_BASED', classCounts: 5, price: '2500' }).returning();
-    const [pass] = await tx.insert(contracts).values({ tenantId, branchId, planId: plan.id, memberId, contractNo: 'PT' + key,
-      startDate: today, endDate, originalEndDate: endDate, status: 'ACTIVE', totalAmount: '2500', paidAmount: '2500',
-      paymentStatus: 'PAID', remainingCounts: 5 }).returning();
-    return { tenantId, branch, coachId, memberId, userId: user.id, planId: plan.id, contractId: pass.id };
+    async function enroll(code: string, fullName: string, email: string) {
+      const [student] = await tx.insert(members).values({ tenantId, branchId, memberCode: code, fullName,
+        phone: '09' + randomInt(10_000_000, 100_000_000), email, joinDate: today, status: 'ACTIVE' }).returning();
+      const memberId = student.id;
+      await tx.insert(memberCredentials).values({ memberId, passwordHash });
+      await tx.insert(memberBranches).values({ tenantId, memberId, otherBranchId: branch.id });
+      await tx.insert(coachMemberAssignments).values({ tenantId, coachId, memberId });
+      const [pass] = await tx.insert(contracts).values({ tenantId, branchId, planId: plan.id, memberId, contractNo: 'PT' + code,
+        startDate: today, endDate, originalEndDate: endDate, status: 'ACTIVE', totalAmount: '2500', paidAmount: '2500',
+        paymentStatus: 'PAID', remainingCounts: 5 }).returning();
+      return { memberId, contractId: pass!.id, phone: student!.phone, email, password, fullName };
+    }
+    const lead = await enroll('M' + key, '方小安', member.email);
+    const partner = withPartner ? await enroll('N' + key, '林小晴', 'partner-' + key + '@example.test') : null;
+    return { tenantId, branch, coachId, memberId: lead.memberId, userId: user.id, planId: plan.id, contractId: lead.contractId, partner };
   });
-  const { tenantId, branch, coachId, memberId, userId, planId, contractId } = fixture;
+  const { tenantId, branch, coachId, memberId, userId, planId, contractId, partner } = fixture;
+  const memberIds = partner ? [memberId, partner.memberId] : [memberId];
+  const contractIds = partner ? [contractId, partner.contractId] : [contractId];
   return {
-    coach, member, coachId, memberId, contractId, branch, dayOfWeek, tomorrow, endDate,
+    coach, member, partner, coachId, memberId, contractId, branch, dayOfWeek, tomorrow, endDate,
     bookForPause: async () => {
       await db.update(membershipPlans).set({ allowPause: true }).where(eq(membershipPlans.id, planId));
       await db.insert(ptSessions).values([0, 7, 14, 21, 28].map(days => ({
@@ -51,8 +58,8 @@ export async function createCrossBranchFixture(seedEmail: string) {
       })));
     },
     addHours: () => db.insert(coachAvailability).values({ tenantId, coachId, dayOfWeek, teachingBranchId: branch.id, startTime: '09:00', endTime: '10:00' }),
-    bookedDates: async () => (await db.select({ date: ptSessions.sessionDate, status: ptSessions.status })
-      .from(ptSessions).where(eq(ptSessions.contractId, contractId)))
+    bookedDates: async (passId = contractId) => (await db.select({ date: ptSessions.sessionDate, status: ptSessions.status })
+      .from(ptSessions).where(eq(ptSessions.contractId, passId)))
       .filter(r => r.status === 'BOOKED').map(r => r.date).sort(),
     moveToCurrentHour: () => {
       const now = new Date();
@@ -63,12 +70,12 @@ export async function createCrossBranchFixture(seedEmail: string) {
     result: async () => (await db.select({ branchId: ptSessions.branchId, status: ptSessions.status, remaining: contracts.remainingCounts })
       .from(ptSessions).innerJoin(contracts, eq(contracts.id, ptSessions.contractId)).where(eq(ptSessions.contractId, contractId)))[0],
     cleanup: () => db.transaction(async tx => {
-      await tx.delete(notifications).where(or(eq(notifications.targetEmployeeId, coachId), eq(notifications.targetMemberId, memberId)));
-      await tx.delete(ptSessions).where(eq(ptSessions.contractId, contractId));
-      await tx.delete(contractLogs).where(eq(contractLogs.contractId, contractId));
-      await tx.delete(contracts).where(eq(contracts.id, contractId));
+      await tx.delete(notifications).where(or(eq(notifications.targetEmployeeId, coachId), inArray(notifications.targetMemberId, memberIds)));
+      await tx.delete(ptSessions).where(inArray(ptSessions.contractId, contractIds));
+      await tx.delete(contractLogs).where(inArray(contractLogs.contractId, contractIds));
+      await tx.delete(contracts).where(inArray(contracts.id, contractIds));
       await tx.delete(membershipPlans).where(eq(membershipPlans.id, planId));
-      await tx.delete(members).where(eq(members.id, memberId));
+      await tx.delete(members).where(inArray(members.id, memberIds));
       await tx.update(users).set({ employeeId: null }).where(eq(users.id, userId));
       await tx.delete(employees).where(eq(employees.id, coachId));
       await tx.delete(users).where(eq(users.id, userId));

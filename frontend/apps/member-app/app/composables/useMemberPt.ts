@@ -1,6 +1,26 @@
 import type { Booking } from './useBookings'
 
+export const PT_SIZES = ['一對一', '一對二', '一對三', '一對四'] as const
+
+export interface PtInvitation {
+  groupId: string
+  coachName: string
+  sessionDate: string
+  startTime: string
+}
+
+export interface PtGroup extends Omit<PtInvitation, 'groupId'> {
+  branchName: string
+  endTime: string
+  groupCount: number
+  groupSize: number
+  joined: boolean
+}
+
 interface PtSession {
+  groupId?: string | null
+  groupSize?: number
+  groupCount?: number
   id: string
   coachName: string
   branchName: string
@@ -25,7 +45,9 @@ export function toPtBooking(s: PtSession, memberId: string): Booking {
     kind: 'pt', id: s.id, session_id: s.id, member_id: memberId, booked_at: s.createdAt,
     session_date: s.sessionDate, start_time: s.startTime.slice(0, 5), end_time: s.endTime.slice(0, 5),
     booking_status: s.status === 'BOOKED' ? 'CONFIRMED' : s.status === 'COMPLETED' ? 'ATTENDED' : s.status,
-    branch_name: s.branchName, instructor_name: s.coachName, class_name: '一對一教練課', cancel_before_hours: s.cancelBeforeHours,
+    branch_name: s.branchName, instructor_name: s.coachName, cancel_before_hours: s.cancelBeforeHours,
+    class_name: s.groupSize && s.groupSize > 1 ? '小班課・' + PT_SIZES[s.groupSize - 1] : '一對一教練課',
+    group_id: s.groupId, group_size: s.groupSize, group_count: s.groupCount,
   }
 }
 
@@ -41,7 +63,13 @@ export function useMemberPt() {
     coaches: () => request<PtCoach[]>('/coaches'),
     slots: (coachId: string, date: string) => request<PtSlot[]>('/coaches/' + coachId + '/slots', { query: { from: date, to: date } }),
     sessions: () => request<PtSession[]>('/sessions'),
-    book: (body: { coachId: string; sessionDate: string; startTime: string; slotRevision?: string; contractId?: string }) =>
+    invites: () => request<PtInvitation[]>('/invites'),
+    group: (id: string) => request<PtGroup>('/groups/' + id),
+    join: (id: string) => request('/groups/' + id, { method: 'POST', body: {} }),
+    invite: (id: string, phone: string) => sessionFetch(base + '/groups/' + id + '/invite', {
+      method: 'POST', headers: getAuthHeader(), body: { phone },
+    }),
+    book: (body: { coachId: string; groupSize?: number; sessionDate: string; startTime: string; slotRevision?: string; contractId?: string }) =>
       request('/sessions', { method: 'POST', body }),
     cancel: (id: string) => request('/sessions/' + id + '/cancel', { method: 'POST' }),
     attend: (token: string) => request<PtAttendance>('/attend', { method: 'POST', body: { token } }),

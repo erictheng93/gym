@@ -40,6 +40,7 @@ export const fieldLabels: Record<string, string> = {
   converted_member_id: '轉入會員編號', converted_at: '轉換時間', campaign_id: '活動編號', lead_id: '名單編號', activity_type: '跟進方式',
   old_value: '原值', new_value: '新值', content: '內容',
   code: '代碼', description: '說明', is_active: '啟用', settings: '設定', tax_id: '統一編號', sort: '排序', price: '價格',
+  group_size: '上課人數', group_id: '小班課編號',
   duration_months: '月數', class_counts: '堂數', days_per_count: '每堂有效天數', includes_group_classes: '包含團課', allow_pause: '可暫停', max_pause_days: '暫停天數上限', allow_transfer: '可轉讓',
   category: '分類', difficulty_level: '難度', image_url: '圖片', duration_minutes: '時長（分鐘）', instructor_id: '教練編號',
   requires_count: '需扣堂', count_deduction: '扣堂數', non_cancellable: '報名後不可取消', class_id: '課程編號', day_of_week: '星期', start_time: '開始時間', end_time: '結束時間',

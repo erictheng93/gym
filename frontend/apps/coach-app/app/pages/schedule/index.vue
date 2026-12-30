@@ -66,7 +66,7 @@
             <span class="day__n">{{ getClassesForDay(day.date).length }} 堂課</span>
           </div>
 
-          <template v-for="(session, i) in getClassesForDay(day.date)" :key="session.id">
+          <template v-for="(session, i) in getClassesForDay(day.date)" :key="'scheduled_at' in session ? session.id : session.groupId ?? session.id">
             <p v-if="gapsByDay.get(day.date)?.[i]" class="gap">{{ formatGap(gapsByDay.get(day.date)![i]!) }}</p>
             <a
               v-if="'scheduled_at' in session"
@@ -86,20 +86,34 @@
               </span>
               <span class="badge badge--dot">{{ getStatusText(session.status) }}</span>
             </a>
-            <details v-else :open="session.id === route.query.pt" class="card pt-detail">
+            <details v-else :open="session.seats.some(seat => seat.id === route.query.pt)" class="card pt-detail">
               <summary class="blk" :class="getTone(session.status)">
                 <span class="blk__t">{{ session.startTime.slice(0, 5) }}<small>60 分</small></span>
-                <span class="blk__m"><b>教練課</b><span>{{ session.branchName }}</span><span>{{ session.memberName }}</span></span>
-                <span v-if="session.attendanceMethod === 'MANUAL'" class="badge">手動</span>
+                <span class="blk__m"><b>{{ session.title || '教練課' }}</b><span>{{ session.branchName }}</span><span>{{ session.names }}</span></span>
+                <span v-if="!session.groupId && session.attendanceMethod === 'MANUAL'" class="badge">手動</span>
                 <span class="badge badge--dot">{{ getStatusText(session.status) }}</span>
               </summary>
-              <div v-if="session.status !== 'CANCELLED'" class="pt-actions">
-                <button v-if="session.status === 'BOOKED'" class="btn btn-primary" :disabled="!isOnline" @click="openQr(session)">顯示簽到 QR</button>
-                <template v-if="!session.attendanceCorrectedAt">
-                  <button v-if="session.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, true)">{{ session.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
-                  <button v-if="session.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, false)">{{ session.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
-                </template>
-                <button v-if="session.status === 'BOOKED'" class="btn btn-danger" :disabled="ptBusy" @click="openCancelModal(session)">取消預約</button>
+              <div v-if="session.status === 'BOOKED'" class="pt-actions">
+                <button class="btn btn-primary" :disabled="!isOnline || ptBusy" @click="openQr(session)">顯示簽到 QR</button>
+                <button
+                  v-if="session.groupId && session.groupCount < session.groupSize && !started(session)"
+                  class="btn btn-secondary" :disabled="ptBusy" @click="addTarget = session"
+                >
+                  補加夥伴
+                </button>
+              </div>
+              <div v-for="seat in session.seats" :key="seat.id" class="pt-seat" role="group" :aria-label="seat.memberName">
+                <div v-if="session.groupId" class="seat-status">
+                  <b>{{ seat.memberName }}</b>
+                  <span>{{ getStatusText(seat.status) }}{{ seat.attendanceMethod === 'MANUAL' ? ' · 手動' : '' }}</span>
+                </div>
+                <div v-if="seat.status !== 'CANCELLED'" class="pt-actions">
+                  <template v-if="!seat.attendanceCorrectedAt">
+                    <button v-if="seat.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(seat.id, true)">{{ seat.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
+                    <button v-if="seat.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(seat.id, false)">{{ seat.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
+                  </template>
+                  <button v-if="seat.status === 'BOOKED'" class="btn btn-danger" :disabled="ptBusy" @click="openCancelModal(seat)">取消預約</button>
+                </div>
               </div>
             </details>
           </template>
@@ -109,6 +123,22 @@
     </template>
 
     <AppModal
+      :model-value="!!addTarget"
+      title="補加夥伴"
+      max-width="md"
+      @update:model-value="v => { if (!v && !ptBusy) closeAddModal() }"
+    >
+      <div v-if="addTarget" class="cancel-modal-body">
+        <p>{{ addTarget.sessionDate }} {{ addTarget.startTime.slice(0, 5) }} · {{ addTarget.names }}</p>
+        <PtPartners v-model="addIds" :size="addTarget.groupSize" :exclude="addTarget.active.map(s => s.memberId)" :disabled="ptBusy" />
+        <div class="cancel-actions">
+          <button class="btn btn-secondary" :disabled="ptBusy" @click="closeAddModal">返回</button>
+          <button class="btn btn-primary" :disabled="ptBusy || !addIds.length" @click="addPartners">確認補加</button>
+        </div>
+      </div>
+    </AppModal>
+
+    <AppModal
       :model-value="!!cancelTarget"
       title="取消教練課預約"
       max-width="md"
@@ -116,22 +146,27 @@
     >
       <div v-if="cancelTarget" class="cancel-modal-body">
         <p>{{ cancelTarget.memberName }} · {{ cancelTarget.sessionDate }} {{ cancelTarget.startTime.slice(0, 5) }}</p>
-        <div class="cancel-radios">
+        <div v-if="cancelTarget.groupId" class="cancel-radios cancel-scope" role="group" aria-label="取消對象">
+          <label><input v-model="wholeGroup" type="radio" name="cancel-scope" :value="false" :disabled="ptBusy"> 只取消這位</label>
+          <label><input v-model="wholeGroup" type="radio" name="cancel-scope" :value="true" :disabled="ptBusy"> 取消整堂</label>
+        </div>
+        <div class="cancel-radios cancel-following" role="group" aria-label="取消日期">
           <label>
-            <input v-model="cancelFollowing" type="radio" :value="false" :disabled="ptBusy">
+            <input v-model="cancelFollowing" type="radio" name="cancel-following" :value="false" :disabled="ptBusy">
             只取消這堂
           </label>
-          <label v-if="!cancelTargetStarted">
-            <input v-model="cancelFollowing" type="radio" :value="true" :disabled="ptBusy">
+          <label v-if="!started(cancelTarget)">
+            <input v-model="cancelFollowing" type="radio" name="cancel-following" :value="true" :disabled="ptBusy">
             這堂與之後的同一時段
           </label>
         </div>
 
-        <div v-if="cancelFollowing" class="cancel-preview">
+        <div v-if="needsPreview" class="cancel-preview">
           <p v-if="cancelPreviewLoading" role="status">查詢可取消的日期中…</p>
           <p v-else-if="cancelPreviewError" role="alert" class="cancel-error">{{ cancelPreviewError }}</p>
           <div v-else-if="cancelPreviewDates.length">
-            <p>將取消以下 {{ cancelPreviewDates.length }} 堂：</p>
+            <p v-if="wholeGroup">將取消以下 {{ cancelPreviewDates.length }} 堂，共 {{ cancelAffected }} {{ cancelPreviewDates.length > 1 ? '人次' : '人' }}：</p>
+            <p v-else>將取消以下 {{ cancelPreviewDates.length }} 堂：</p>
             <ul>
               <li v-for="d in cancelPreviewDates" :key="d">{{ d }}</li>
             </ul>
@@ -148,10 +183,10 @@
           <button
             type="button"
             class="btn btn-danger"
-            :disabled="ptBusy || (cancelFollowing && (cancelPreviewLoading || !!cancelPreviewError || !cancelPreviewDates.length))"
+            :disabled="!canCancel"
             @click="confirmCancelPt"
           >
-            {{ ptBusy ? '處理中…' : (cancelFollowing ? `確認取消 ${cancelPreviewDates.length} 堂` : '確認取消') }}
+            {{ ptBusy ? '處理中…' : (needsPreview && cancelPreviewDates.length ? `確認取消 ${cancelPreviewDates.length} 堂` : '確認取消') }}
           </button>
         </div>
       </div>
@@ -160,7 +195,8 @@
     <Teleport to="body">
       <div v-if="qrSession" class="qr-overlay" role="dialog" aria-modal="true" aria-label="教練課簽到 QR" @keydown.esc="closeQr">
         <div class="qr-card">
-          <h2>{{ qrSession.memberName }}</h2>
+          <h2>{{ qrSession.names }}</h2>
+          <p v-if="qrSigned.length" role="status">{{ qrSigned.join('、') }} 已簽到</p>
           <p>{{ qrSession.sessionDate }} {{ qrSession.startTime.slice(0, 5) }} · 請學員用會員 App「掃碼簽到」掃描</p>
           <img v-if="qrImage" :src="qrImage" alt="教練課簽到 QR" width="280" height="280">
           <div v-else class="qr-wait"><div class="spin" aria-hidden="true"></div></div>
@@ -210,6 +246,8 @@ const STATUS_TEXTS: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
+import PtPartners from '~/components/PtPartners.vue'
+import { ptLessons, type PtLesson } from '~/utils/ptLessons'
 import AppModal from '@ui/components/feedback/AppModal.vue'
 import { useCoachPt, type CoachPtSession } from '~/composables/useCoachPt'
 import { toLocalDateString, taipeiDate } from '@gym-nexus/shared/utils'
@@ -249,11 +287,12 @@ const weekDays = computed(() => {
   return days
 })
 
-const weekStats = computed(() => {
+const weeklyLessons = computed(() => [...(schedule.value?.classes ?? []), ...ptLessons(ptSessions.value)])
 
+const weekStats = computed(() => {
   let completed = 0
   let upcoming = 0
-  const classes = [...(schedule.value?.classes ?? []), ...ptSessions.value]
+  const classes = weeklyLessons.value
   for (let i = 0; i < classes.length; i++) {
     const status = classes[i]!.status
     if (status === 'COMPLETED') completed++
@@ -269,9 +308,9 @@ const weekStats = computed(() => {
 })
 
 const classesByDay = computed(() => {
-  const map = new Map<string, (CoachSession | CoachPtSession)[]>()
-  const start = (s: CoachSession | CoachPtSession) => 'scheduled_at' in s ? s.scheduled_at.slice(11, 16) : s.startTime.slice(0, 5)
-  for (const session of [...(schedule.value?.classes ?? []), ...ptSessions.value]) {
+  const map = new Map<string, (CoachSession | PtLesson)[]>()
+  const start = (s: CoachSession | PtLesson) => 'scheduled_at' in s ? s.scheduled_at.slice(11, 16) : s.startTime.slice(0, 5)
+  for (const session of weeklyLessons.value) {
     const date = 'scheduled_at' in session ? session.scheduled_at.slice(0, 10) : session.sessionDate
     const list = map.get(date)
     if (list) list.push(session)
@@ -365,6 +404,7 @@ function weekRange() {
 }
 
 async function loadSchedule() {
+  if (qrSession.value) closeQr()
   const [from, to] = weekRange()
   const revision = ++latestWeek
   ptLoading.value = true
@@ -388,22 +428,52 @@ async function updatePt(id: string, attended: boolean) {
   finally { ptBusy.value = false }
 }
 
+function started(session: CoachPtSession) {
+  return Date.parse(`${session.sessionDate}T${session.startTime.slice(0, 5)}+08:00`) <= Date.now()
+}
+
+const addTarget = ref<PtLesson | null>(null)
+const addIds = ref<string[]>([])
+
+function closeAddModal() {
+  addTarget.value = null
+  addIds.value = []
+}
+
+async function addPartners() {
+  const target = addTarget.value
+  const [memberId, ...partnerIds] = addIds.value
+  if (!target?.groupId || !memberId || ptBusy.value) return
+  ptBusy.value = true
+  try {
+    await pt.book({
+      memberId, partnerIds, groupId: target.groupId, groupSize: target.groupSize,
+      sessionDate: target.sessionDate, startTime: target.startTime.slice(0, 5),
+    })
+    toast.success('已補加夥伴並通知學員')
+    closeAddModal()
+    await loadSchedule()
+  } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error || '補加夥伴失敗') }
+  finally { ptBusy.value = false }
+}
+
 const cancelTarget = ref<CoachPtSession | null>(null)
 const cancelFollowing = ref(false)
+const wholeGroup = ref(false)
 const cancelReason = ref('')
 const cancelPreviewDates = ref<string[]>([])
+const cancelAffected = ref(0)
 const cancelPreviewLoading = ref(false)
 const cancelPreviewError = ref('')
+const needsPreview = computed(() => cancelFollowing.value || wholeGroup.value)
+const canCancel = computed(() => !ptBusy.value && (!needsPreview.value ||
+  (!cancelPreviewLoading.value && !cancelPreviewError.value && cancelPreviewDates.value.length > 0)))
 let cancelPreviewSeq = 0
-
-const cancelTargetStarted = computed(() => {
-  if (!cancelTarget.value) return false
-  return Date.parse(`${cancelTarget.value.sessionDate}T${cancelTarget.value.startTime.slice(0, 5)}+08:00`) <= Date.now()
-})
 
 function openCancelModal(session: CoachPtSession) {
   cancelTarget.value = session
   cancelFollowing.value = false
+  wholeGroup.value = false
   cancelReason.value = ''
   cancelPreviewDates.value = []
   cancelPreviewError.value = ''
@@ -415,19 +485,22 @@ function closeCancelModal() {
   cancelTarget.value = null
 }
 
-watch(cancelFollowing, async (following) => {
+watch([cancelFollowing, wholeGroup], async ([following, whole]) => {
+  const seq = ++cancelPreviewSeq
   const target = cancelTarget.value
   cancelPreviewDates.value = []
   cancelPreviewError.value = ''
-  if (!following || !target) {
+  if (!needsPreview.value || !target) {
     cancelPreviewLoading.value = false
     return
   }
-  const seq = ++cancelPreviewSeq
   cancelPreviewLoading.value = true
   try {
-    const res = await pt.cancel(target.id, '', { following: true, preview: true })
-    if (seq === cancelPreviewSeq) cancelPreviewDates.value = res.dates
+    const res = await pt.cancel(target.id, '', { following, wholeGroup: whole, preview: true })
+    if (seq === cancelPreviewSeq) {
+      cancelPreviewDates.value = res.dates
+      cancelAffected.value = res.affected
+    }
   } catch (e) {
     if (seq === cancelPreviewSeq) {
       cancelPreviewError.value = (e as { data?: { error?: string } }).data?.error || '無法載入後續課程'
@@ -439,10 +512,10 @@ watch(cancelFollowing, async (following) => {
 
 async function confirmCancelPt() {
   const target = cancelTarget.value
-  if (!target || ptBusy.value) return
+  if (!target || !canCancel.value) return
   ptBusy.value = true
   try {
-    const res = await pt.cancel(target.id, cancelReason.value, { following: cancelFollowing.value, preview: false })
+    const res = await pt.cancel(target.id, cancelReason.value, { following: cancelFollowing.value, wholeGroup: wholeGroup.value, preview: false })
     toast.success(cancelFollowing.value ? `已取消 ${res.dates.length} 堂教練課` : '已取消教練課')
     closeCancelModal()
     await loadSchedule()
@@ -450,25 +523,33 @@ async function confirmCancelPt() {
   finally { ptBusy.value = false }
 }
 
-const qrSession = ref<CoachPtSession | null>(null)
+const qrSession = ref<PtLesson | null>(null)
+const qrSigned = computed(() => qrSession.value?.active.filter(s => s.status === 'COMPLETED').map(s => s.memberName) ?? [])
 const qrImage = ref('')
 const qrSecondsLeft = ref(0)
 let qrExpiresAt = 0
+let tokenRequest = 0
 let qrTimers: ReturnType<typeof setInterval>[] = []
 
 async function refreshQr() {
   const id = qrSession.value?.id
   if (!id) return
+  const seq = ++tokenRequest
   try {
     const { token, expiresAt } = await pt.qrToken(id)
     const QRCode = (await import('qrcode')).default
     const image = await QRCode.toDataURL(token, { width: 280, margin: 2 })
-    if (qrSession.value?.id !== id) return
+    if (seq !== tokenRequest || qrSession.value?.id !== id) return
     qrImage.value = image
     qrExpiresAt = Date.parse(expiresAt)
     tickQr()
   } catch (e) {
-    if (qrSession.value?.id !== id) return
+    if (seq !== tokenRequest || qrSession.value?.id !== id) return
+    // A scan can win the race with a token refresh.
+    if ((e as { data?: { code?: string } }).data?.code === 'INVALID_STATUS') {
+      await pollQrSession()
+      return
+    }
     toast.error((e as { data?: { error?: string } }).data?.error || '無法產生簽到 QR')
     closeQr()
   }
@@ -478,19 +559,26 @@ function tickQr() {
   qrSecondsLeft.value = Math.max(0, Math.ceil((qrExpiresAt - Date.now()) / 1000))
 }
 
-// Polls the session's day so it flips to 已完成 as soon as the member scans.
 async function pollQrSession() {
-  if (!qrSession.value) return
-  const { id, sessionDate } = qrSession.value
+  const previous = qrSession.value
+  if (!previous) return
   const revision = latestWeek
-  const rows = await pt.sessions(sessionDate, sessionDate).catch(() => null)
-  if (!rows || revision !== latestWeek || qrSession.value?.id !== id) return
-  const current = rows.find(s => s.id === id)
+  const rows = await pt.sessions(previous.sessionDate, previous.sessionDate).catch(() => null)
+  if (!rows || revision !== latestWeek || previous !== qrSession.value) return
+  const current = ptLessons(rows).find(s => s.seats.some(seat => seat.id === previous.id))
   if (!current) return
-  ptSessions.value = ptSessions.value.map(s => s.id === id ? current : s)
+  ptSessions.value = [...ptSessions.value.filter(s => s.sessionDate !== previous.sessionDate), ...rows]
+  const scanned = current.active.filter(s => s.status === 'COMPLETED' &&
+    previous.seats.some(old => old.id === s.id && old.status === 'BOOKED'))
   if (current.status !== 'BOOKED') {
     closeQr()
-    if (current.status === 'COMPLETED') toast.success(`${current.memberName} 已簽到`)
+    if (scanned.length) toast.success(`${scanned.map(s => s.memberName).join('、')} 已簽到`)
+    return
+  }
+  qrSession.value = current
+  if (previous.id !== current.id || scanned.length) {
+    qrImage.value = ''
+    await refreshQr()
   }
 }
 
@@ -504,7 +592,7 @@ const resumeQr = whenVisible(() => {
   pollQrSession()
 })
 
-function openQr(session: CoachPtSession) {
+function openQr(session: PtLesson) {
   closeQr()
   qrSession.value = session
   refreshQr()
@@ -534,18 +622,22 @@ onBeforeUnmount(closeQr)
 .pt-detail { margin-bottom: 8px; }
 .pt-detail summary { margin-bottom: 0; }
 .pt-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; }
+.pt-actions .btn { min-height: 44px; max-width: 100%; padding-inline: 10px; white-space: normal; }
+.seat-status { border-top: 1px solid var(--color-border); display: flex; gap: 6px; flex-wrap: wrap; justify-content: space-between; padding: 10px 8px 0; overflow-wrap: anywhere; }
+.seat-status span { color: var(--color-text-secondary); font-size: var(--fs-footnote); }
+.pt-detail .blk__m { overflow-wrap: anywhere; }
 .qr-overlay {
   position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px;
   background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   animation: qr-in 250ms ease-out;
 }
 .qr-card {
-  width: min(360px, 100%); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 20px;
+  width: min(360px, 100%); max-height: 100%; overflow: auto; overflow-wrap: anywhere; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 20px;
   border-radius: var(--radius-2xl); background: var(--color-bg-primary); box-shadow: var(--shadow-lg); text-align: center;
 }
 .qr-card h2 { font-size: 22px; font-weight: 700; }
 .qr-card p { font-size: 14px; color: var(--color-text-secondary); }
-.qr-card img, .qr-wait { width: 280px; height: 280px; max-width: 100%; border-radius: var(--radius-lg); background: #fff; }
+.qr-card img, .qr-wait { width: 280px; height: auto; aspect-ratio: 1; flex-shrink: 0; max-width: 100%; border-radius: var(--radius-lg); background: #fff; }
 .qr-wait { display: grid; place-items: center; }
 .qr-card .qr-count { font-variant-numeric: tabular-nums; }
 .qr-card .btn { min-height: 44px; width: 100%; }
@@ -603,12 +695,14 @@ onBeforeUnmount(closeQr)
   .day__h b { font-size: 15px; }
   .day__n { margin-left: 0; width: 100%; }
   .blk { flex-direction: column; gap: 6px; padding: 12px; min-height: 0; }
+  .pt-actions .btn { width: 100%; font-size: 14px; padding-inline: 4px; }
   .blk__t { width: auto; font-size: 16px; }
   .blk__t small { display: inline; margin-left: 6px; }
   .blk .badge { align-self: flex-start; }
   .none { flex: 1; height: auto; min-height: 96px; border: 0; } /* plain text: a tile here would be a card inside the day card */
 }
 .cancel-modal-body { display: grid; gap: 16px; }
+.cancel-scope { display: flex; flex-wrap: wrap; gap: 0 20px; border-bottom: 1px solid var(--color-border); }
 .cancel-radios label { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
 .cancel-preview ul { margin: 8px 0 0; padding-inline-start: 20px; display: grid; gap: 4px; max-height: 192px; overflow-y: auto; }
 .cancel-error { color: var(--color-error); }

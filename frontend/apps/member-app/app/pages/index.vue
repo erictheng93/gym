@@ -8,7 +8,8 @@ const endDateFormatter = new Intl.DateTimeFormat('zh-TW')
 import QRCode from 'qrcode'
 import { useSessionFetch } from '../composables/useSessionFetch'
 import { bookingEndTime, byStart, toBooking, type ApiBooking, type Booking } from '~/composables/useBookings'
-import { toPtBooking, useMemberPt } from '../composables/useMemberPt'
+import { ptInvitePath } from '../utils/ptInvite'
+import { toPtBooking, useMemberPt, type PtInvitation } from '../composables/useMemberPt'
 
 definePageMeta({
   middleware: 'auth'
@@ -29,6 +30,16 @@ const timeRemaining = computed(() => qrExpiry.value
   : 0)
 const nextBooking = ref<Booking | null>(null)
 const bookingError = ref(false)
+
+const invitations = ref<PtInvitation[]>([])
+let inviteRequest = 0
+async function loadInvites() {
+  const owner = member.value?.id
+  if (!owner || document.visibilityState === 'hidden') return
+  const request = ++inviteRequest
+  const rows = await pt.invites().catch(() => [])
+  if (request === inviteRequest && owner === member.value?.id) invitations.value = rows
+}
 
 async function loadNextBooking() {
   const owner = member.value?.id
@@ -108,7 +119,7 @@ const handleTouchEnd = async () => {
   try {
     if (pullDistance.value >= PULL_THRESHOLD) {
       isRefreshing.value = true
-      await Promise.all([refreshQr(), loadNextBooking()])
+      await Promise.all([refreshQr(), loadNextBooking(), loadInvites()])
       if (!bookingError.value && qrStatus.value === 'ready') toast.success('已更新')
     }
   } finally {
@@ -127,11 +138,14 @@ onMounted(() => {
 
   // 每秒更新倒數
   loadNextBooking()
+  void loadInvites()
+  document.addEventListener('visibilitychange', loadInvites)
   fetchContracts().catch(() => {})
   timer = setInterval(() => { now.value = Date.now() }, 1000)
 })
 
 onUnmounted(() => {
+  document.removeEventListener('visibilitychange', loadInvites)
   clearInterval(timer)
   stopQr()
 })
@@ -239,6 +253,14 @@ const endDateText = computed(() => membership.value?.endDate
         <span class="avatar avatar--lavender" aria-hidden="true">{{ (member?.full_name || '會').slice(0, 1) }}</span>
       </div>
     </header>
+
+    <NuxtLink v-for="invite in invitations" :key="invite.groupId" :to="ptInvitePath(invite.groupId)" class="card invite">
+      <div>
+        <strong>小班課邀請 · {{ invite.coachName }}</strong>
+        <p>{{ invite.sessionDate }} · {{ invite.startTime.slice(0, 5) }}</p>
+      </div>
+      <span>查看邀請</span>
+    </NuxtLink>
 
     <PushPermissionBanner />
 
@@ -376,6 +398,9 @@ const endDateText = computed(() => membership.value?.endDate
 </template>
 
 <style scoped>
+.invite { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 16px; margin-bottom: 12px; color: var(--color-text-primary); text-decoration: none; overflow-wrap: anywhere; }
+.invite p { color: var(--color-text-secondary); font-size: 14px; }
+.invite span { color: var(--color-accent); font-weight: 600; }
 .sr-only {
   position: absolute;
   width: 1px;

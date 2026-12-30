@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { db, auditLogs, bookings, coachAvailability, coachMemberAssignments, coachTimeOff, contractLogs, contracts, employees, members,
+import { db, auditLogs, bookings, coachAvailability, coachMemberAssignments, coachTimeOff, contractLogs, contracts, employees, members, membershipPlans,
   notifications, ptSessions, tenants } from '../src/db/index.js';
+import { createBooking } from '../src/services/booking.js';
 import { bookPtSession, cancelPtSession, closeOverduePtSession, markPtAttendance, openSlots } from '../src/services/personal-training.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { memberAuthRequest, cleanupCoachTestFixtures, createCoachTestFixtures, TEST_BOOKING_ID, TEST_BRANCH_ID, TEST_BRANCH_B_ID, TEST_COACH_EMPLOYEE_ID,
-  TEST_CONTRACT_ID, TEST_COUNT_PLAN_ID, TEST_EMPLOYEE_ID, TEST_MEMBER_ID, TEST_PLAN_ID, TEST_TENANT_ID } from './helpers.js';
+  TEST_CONTRACT_ID, TEST_COUNT_PLAN_ID, TEST_EMPLOYEE_ID, TEST_MEMBER_ID, TEST_PLAN_ID, TEST_SESSION_ID, TEST_TENANT_ID } from './helpers.js';
 
 const secondCoachId = '00000000-0000-4000-8000-000000000099';
 const today = localToday();
@@ -158,6 +159,45 @@ it('picks the earliest available expiration and respects an explicit contract ch
   expect(await book()).toMatchObject({ session: { contractId: earlier!.id } });
   expect(await book({ startTime: '10:00', contractId: earlier!.id })).toMatchObject({ code: 'NO_CREDITS' });
   expect(await book({ startTime: '10:00' })).toMatchObject({ session: { contractId: TEST_CONTRACT_ID } });
+});
+
+it.each(['automatic', 'only pair package', 'explicit'] as const)(
+  'selects the right contract for one-to-one PT and group classes (%s)', async mode => {
+    const [pair] = await db.insert(membershipPlans).values({
+      tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, code: 'PAIR', name: '一對二', groupSize: 2,
+      planType: 'COUNT_BASED', classCounts: 2, price: '1000', includesGroupClasses: false,
+    }).returning();
+    const [original] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+    const pairId = crypto.randomUUID();
+    await db.insert(contracts).values({ ...original!, id: pairId, planId: pair!.id, contractNo: 'PT-PAIR',
+      originalEndDate: day, endDate: day, soldCounts: 2, remainingCounts: 2 });
+    if (mode === 'only pair package') await db.delete(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+
+    const contractId = mode === 'explicit' ? pairId : undefined;
+    const expected = mode === 'automatic' ? TEST_CONTRACT_ID : pairId;
+    const pt = await book({ contractId });
+    const group = await createBooking({ tenantId: TEST_TENANT_ID, branchIds: [TEST_BRANCH_ID],
+      memberId: TEST_MEMBER_ID, sessionId: TEST_SESSION_ID, contractId });
+    expect(pt).toMatchObject({ session: { contractId: expected } });
+    expect(group).toMatchObject({ booking: { contractId: expected } });
+    // The two bookings reserve both credits on the selected package.
+    if (mode === 'automatic') expect(await book({ startTime: '11:00' })).toMatchObject({ session: { contractId: pairId } });
+  });
+
+it('prefers a matching pair plan over an earlier single plan, unless explicitly selected', async () => {
+  const [pair] = await db.insert(membershipPlans).values({
+    tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, code: 'PAIR', name: '一對二', groupSize: 2,
+    planType: 'COUNT_BASED', classCounts: 2, price: '1000',
+  }).returning();
+  const [original] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+  const pairId = crypto.randomUUID();
+  const endDate = addDays(original!.endDate, 1);
+  await db.insert(contracts).values({ ...original!, id: pairId, planId: pair!.id, contractNo: 'PT-PAIR',
+    originalEndDate: endDate, endDate });
+  const group = { id: crypto.randomUUID(), size: 2 };
+  expect(await book({ group })).toMatchObject({ session: { groupId: group.id, groupSize: 2, contractId: pairId } });
+  expect(await book({ group: { id: crypto.randomUUID(), size: 2 }, contractId: TEST_CONTRACT_ID, startTime: '10:00' }))
+    .toMatchObject({ session: { contractId: TEST_CONTRACT_ID } });
 });
 
 it('prevents a member holding overlapping bookings with different coaches', async () => {

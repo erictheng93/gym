@@ -73,6 +73,12 @@
                   <option v-for="branch in branches" :key="branch.id" :value="branch.id">{{ branch.name }}</option>
                 </select>
               </label>
+              <label>上課人數
+                <select v-model.number="ptSize" aria-label="上課人數" class="input" :disabled="ptSaving">
+                  <option v-for="(label, index) in ptSizeLabels" :key="label" :value="index + 1">{{ index ? '小班課・' : '' }}{{ label }}</option>
+                </select>
+              </label>
+              <PtPartners v-if="ptSize > 1" v-model="ptPartners" :size="ptSize" :exclude="[student.id]" :disabled="ptSaving" />
               <fieldset class="pt-repeat-group">
                 <legend>重複</legend>
                 <div class="pt-repeat-radios">
@@ -86,7 +92,7 @@
               </select></label>
               <RecurringPtPreview
                 v-if="ptRepeat === 'recurring' && ptStart"
-                :request="{ memberId: student.id, startTime: ptStart, branchId: ptBranch || undefined, contractId: ptContract || undefined }"
+                :request="{ memberId: student.id, startTime: ptStart, ...ptOptions }"
                 :first-date="ptDate"
                 :disabled="ptSaving"
                 @booked="onRecurringBooked"
@@ -297,6 +303,8 @@ const STUDENT_TABS = [
 </script>
 
 <script setup lang="ts">
+import PtPartners from '~/components/PtPartners.vue'
+import { ptSizeLabels } from '~/utils/ptLessons'
 import RecurringPtPreview from '~/components/RecurringPtPreview.vue'
 import { useCoachPt, type TeachingBranch } from '~/composables/useCoachPt'
 import { taipeiDate } from '@gym-nexus/shared/utils'
@@ -324,6 +332,14 @@ const slotsError = ref(false)
 const slots = ref<Awaited<ReturnType<typeof training.slots>>>([])
 const branches = ref<TeachingBranch[]>([])
 const ptBranch = ref('')
+const ptSize = ref(1)
+const ptPartners = ref<string[]>([])
+watch(ptSize, size => { ptPartners.value = ptPartners.value.slice(0, size - 1) })
+const ptOptions = computed(() => ({
+  branchId: ptBranch.value || undefined,
+  ...(ptContract.value && { contractId: ptContract.value }),
+  ...(ptSize.value > 1 && { groupSize: ptSize.value, partnerIds: ptPartners.value }),
+}))
 watch(ptStart, start => { ptBranch.value = slots.value.find(slot => slot.startTime === start)?.branchId ?? '' })
 const ptContracts = computed(() => student.value?.contracts.filter(c => c.status === 'ACTIVE' && c.plan_type === 'COUNT_BASED' &&
   c.start_date <= ptDate.value && ptDate.value <= c.end_date && (c.remaining_counts ?? 0) > 0))
@@ -347,17 +363,18 @@ async function loadSlots() {
 }
 watch(ptDate, loadSlots)
 async function bookPt() {
-  if (!student.value || !ptStart.value || ptSaving.value) return
+  if (!student.value || !ptStart.value || ptSaving.value || ptRepeat.value !== 'single') return
   ptSaving.value = true
   try {
-    await training.book({ memberId: student.value.id, sessionDate: ptDate.value, startTime: ptStart.value, branchId: ptBranch.value,
-      ...(ptContract.value && { contractId: ptContract.value }) })
+    await training.book({ memberId: student.value.id, sessionDate: ptDate.value, startTime: ptStart.value, ...ptOptions.value })
+    ptSize.value = 1
     success('已安排教練課並通知學員')
     await loadDetails()
   } catch (e) { showError((e as { data?: { error?: string } }).data?.error || '代訂失敗，請重試。') }
   finally { await loadSlots(); ptSaving.value = false }
 }
 async function onRecurringBooked() {
+  ptSize.value = 1
   ptRepeat.value = 'single'
   await Promise.all([loadDetails(), loadSlots()])
 }
@@ -485,7 +502,7 @@ onMounted(loadDetails)
   .main .m4 { grid-template-columns: repeat(4, 1fr); }
 }
 .pt-book summary { font-weight: 600; cursor: pointer; }
-.pt-book form, .pt-book label { display: grid; gap: 8px; margin-top: 12px; }
+.pt-book form, .pt-book label { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 12px; }
 .back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin: 4px 0 0 -10px; padding: 0 14px 0 6px; border: 0; background: none; color: var(--color-accent); font: 600 16px/1 var(--font-body); cursor: pointer; }
 .state-box { display: flex; justify-content: center; padding: 80px 20px; }
 .muted { padding: 24px 0; text-align: center; color: var(--color-text-secondary); }

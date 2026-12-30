@@ -19,8 +19,8 @@ import { recalculateContractPayment, refundAmountError, releaseDraftCoupon, toCe
 import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
 import { runIdempotent } from '../services/idempotency.js';
-import { cancelBooking, prepareContractBookings, cancelContractBookings, cancelPausedPt } from '../services/booking.js';
-import { lastReservedDate, lockMemberBookings, reservedClassCounts } from '../services/booking-reservations.js';
+import { cancelBooking, prepareContractBookings, cancelContractBookings, cancelPausedPt, lockMemberPtBookings, lockGroupBookingSessions } from '../services/booking.js';
+import { lastReservedDate, reservedClassCounts } from '../services/booking-reservations.js';
 import { cancelPtSession, notifyPtGroup } from '../services/personal-training.js';
 import { runPreviewable } from '../services/preview.js';
 
@@ -970,11 +970,11 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
       .where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds))).limit(1);
     if (!target) return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
     // PT attendance locks its session before the contract, so take every BOOKED one before anything locks the contract.
-    await lockMemberBookings(tx, target.memberId);
+    await lockMemberPtBookings(tx, target.memberId);
     const ptBooked = await tx.select({ id: ptSessions.id, started: sql<boolean>`(${ptSessions.sessionDate} + ${ptSessions.startTime}) at time zone 'Asia/Taipei' <= now()` })
       .from(ptSessions).where(and(eq(ptSessions.contractId, id), eq(ptSessions.status, 'BOOKED')))
       .orderBy(ptSessions.id).for('no key update');
-    await prepareContractBookings(tx, { tenantId, memberId: target.memberId, contractId: id });
+    await lockGroupBookingSessions(tx, { tenantId, memberId: target.memberId, contractId: id });
     // Booking paths lock the session before the contract, so lock the sessions of this
     // contract's open bookings first; taking the contract first would deadlock with them.
     const sessionIds = [...new Set((await openBookings(tx, id, today)).map(b => b.sessionId))].sort();

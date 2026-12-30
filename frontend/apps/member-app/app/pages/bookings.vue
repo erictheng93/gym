@@ -77,13 +77,18 @@ function refreshTimes() {
   now.value = Date.now()
   refreshBookingTimes()
 }
+function onVisibilityChange() {
+  if (document.visibilityState !== 'visible') return
+  refreshTimes()
+  void loadPtBookings()
+}
 watch([upcomingBookings, now], ([rows]) => {
   clearTimeout(endTimer)
   if (!import.meta.client || !rows.length) return
   const deadlines = rows.flatMap(row => {
     const end = bookingEndTime(row)
     const start = Date.parse(row.session_date + 'T' + row.start_time + '+08:00')
-    return [end, start - (row.cancel_before_hours ?? 0) * 3600_000 + 1]
+    return [end, start, start - (row.cancel_before_hours ?? 0) * 3600_000 + 1]
   })
   const next = Math.min(...deadlines.filter(t => t > now.value))
   if (Number.isFinite(next)) endTimer = setTimeout(refreshTimes, Math.min(Math.max(0, next - Date.now()), 2_147_483_647))
@@ -103,7 +108,7 @@ const setSuccessMessage = (msg: string) => {
 
 onBeforeUnmount(() => {
   clearTimeout(endTimer)
-  document.removeEventListener('visibilitychange', refreshTimes)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
   if (successTimer) {
     clearTimeout(successTimer)
     successTimer = null
@@ -139,7 +144,7 @@ watch([scheduleStart, showAllBranches, groupClassesEnabled], loadGroupSchedule)
 // Fetch data on mount
 onMounted(async () => {
   refreshTimes()
-  document.addEventListener('visibilitychange', refreshTimes)
+  document.addEventListener('visibilitychange', onVisibilityChange)
   await Promise.all([
     loadGroupSchedule(),
     fetchMyBookings(),
@@ -326,6 +331,7 @@ const capLow = computed(() => !capacity.value || spotsLeft.value / capacity.valu
 
 async function onPtBooked() {
   activeTab.value = 'my-bookings'
+  showAllUpcoming.value = true
   setSuccessMessage('教練課預約成功')
   await Promise.all([loadPtBookings(), refreshCredits()])
 }
@@ -363,6 +369,8 @@ async function onPtScan(token: string) {
         掃碼簽到
       </button>
     </header>
+
+    <PtInvite @joined="onPtBooked" />
 
     <Transition name="slide-down">
       <div v-if="successMessage" class="alert success-toast" role="status">
@@ -523,7 +531,8 @@ async function onPtScan(token: string) {
               <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
             </span>
             <h2>確認取消預約</h2>
-            <p>確定要取消以下課程的預約嗎？取消不扣堂。</p>
+            <p v-if="bookingToCancel?.group_id">確定要退出這堂小班課嗎？取消不扣堂，其他夥伴仍可上課。</p>
+            <p v-else>確定要取消以下課程的預約嗎？取消不扣堂。</p>
 
             <div v-if="bookingToCancel" class="card--nested cancel-details">
               <b>{{ bookingToCancel.class_name || bookingToCancel.session?.schedule?.class?.name }}</b>

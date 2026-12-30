@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { db, auditLogs, bookings, checkIns, contractLogs, contracts, coupons, couponUsages, employees, leadActivities, leads, members, membershipPlans, notifications, payments, users } from '../src/db/index.js';
+import { db, auditLogs, bookings, checkIns, contractLogs, contracts, coupons, couponUsages, employees, jobTitles, leadActivities, leads, members, membershipPlans, notifications, payments, ptSessions, users } from '../src/db/index.js';
+import { runAsSystem } from '../src/services/audit-context.js';
+import { lockMemberBookings } from '../src/services/booking-reservations.js';
+import { joinPtGroup } from '../src/services/personal-training.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
-import { createTestFixtures, cleanupTestFixtures, getAuthToken, authRequest, TEST_BRANCH_ID, TEST_EMPLOYEE_ID, TEST_JOB_TITLE_ID, TEST_PLAN_ID, TEST_SESSION_ID, TEST_TENANT_ID } from './helpers.js';
+import { whileUncommitted } from './blocked-by.js';
+import { createTestFixtures, cleanupTestFixtures, getAuthToken, authRequest, TEST_BRANCH_ID, TEST_COUNT_PLAN_ID, TEST_EMPLOYEE_ID, TEST_JOB_TITLE_ID, TEST_PLAN_ID, TEST_SESSION_ID, TEST_TENANT_ID } from './helpers.js';
 
 const today = localToday();
 let token: string;
@@ -206,6 +210,34 @@ it('undoes a transfer with its fee and both members, unless the recipient used i
   expect([(await one(id)).status, (await one(data.contract.id)).status]).toEqual(['ACTIVE', 'CANCELLED']);
   expect([await memberStatus(giver), await memberStatus(taker)]).toEqual(['ACTIVE', 'INACTIVE']);
   expect((await paid(data.contract.id)).map(p => p.status)).toEqual(['VOIDED']);
+});
+
+it('reverses a transfer through the API while its second owner joins the first owner’s group', async () => {
+  const [giver, taker] = [await person(), await person()].sort() as [string, string];
+  const sold = await contract(giver, { paidAmount: '3000', paymentStatus: 'PAID' });
+  const pack = { planId: TEST_COUNT_PLAN_ID, soldCounts: 10, remainingCounts: 10 };
+  const first = await contract(giver, pack);
+  const second = await contract(taker, pack);
+  const { op, data } = await act('POST', `/api/contracts/${sold}/transfer`, { toMemberId: taker });
+  const groupId = randomUUID();
+  await db.update(jobTitles).set({ code: 'COACH' }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+  try {
+    await db.insert(ptSessions).values({
+      tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId: TEST_EMPLOYEE_ID, memberId: giver, contractId: first,
+      groupId, groupSize: 2, sessionDate: addDays(today, 2), startTime: '09:00', endTime: '10:00', bookedBy: 'MEMBER',
+    });
+    // The reversal must wait for both owners before taking the coach lock needed by the join.
+    const result = await runAsSystem('test:concurrent-group-join', () => whileUncommitted(tx => lockMemberBookings(tx, taker), () => revert(op), async tx => {
+      const joined = await joinPtGroup(tx, { tenantId: TEST_TENANT_ID, memberId: taker, groupId, contractId: second });
+      expect(joined).toMatchObject({ ok: true, session: { groupId, contractId: second } });
+    }));
+    expect(result.status, await result.clone().text()).toBe(200);
+    expect([(await one(sold)).status, (await one(data.contract.id)).status]).toEqual(['ACTIVE', 'CANCELLED']);
+    expect(await db.$count(ptSessions, and(eq(ptSessions.groupId, groupId), eq(ptSessions.status, 'BOOKED')))).toBe(2);
+  } finally {
+    await db.delete(ptSessions).where(eq(ptSessions.groupId, groupId));
+    await db.update(jobTitles).set({ code: 'ADMIN' }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+  }
 });
 
 it('keeps the money of a contract that has been transferred', async () => {

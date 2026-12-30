@@ -14,7 +14,7 @@
 
 - **等合約套票第 1 批（`feat/contract-sold-counts`）合併後**，才從最新的 main 建立 `feat/small-group-lessons`。兩者都改方案表單。
 - 上線前不寫遷移檔：改 `schema.ts`，再重新產生 `drizzle/schema/init.sql`。
-- 人數 1–4，預設 1。**不限制套票用途**，只調整自動選擇的順序。一般套票能上小班課是暫時決定，業主確認中；合約挑選的條件集中在現有兩處查詢，不要散到路由或畫面。
+- 人數 1–4，預設 1。**不限制套票用途**，只調整自動選擇的順序。一般套票也能上小班課（業主已核定）。合約挑選的條件集中在現有兩處查詢，不要散到路由或畫面。
 - 一對一的排課、取消、通知文字、薪資結果完全不變，現有測試的斷言不可修改。例外只有任務 1 的合約選擇順序。
 - 鎖定順序：會員預約（多人依 id 排序，一次取齊）→ 教練 → 教練課（依 id）→ 合約（一次交給 `lockBookingContracts`）。
 - 會員端任何回應都不可出現其他學員的姓名、ID 或合約。
@@ -69,7 +69,7 @@ export function inSpendOrder<T extends { id: string; endDate: string; groupSize:
 - `inSpendOrder` 取代 `bookPtSession` 與 `createBookingIn` 中的 `candidates.reverse()`。**鎖定用的查詢排序不可改**，只在鎖好之後於記憶體重排。
 - `createBookingIn` 優先使用期間制合約的規則不變；計次合約以人數 1 排序。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -84,9 +84,9 @@ export function inSpendOrder<T extends { id: string; endDate: string; groupSize:
 | 只有一對二套票，約一對一與團課 | 都成立，扣該套票 |
 | 指定合約 | 用指定的，不看人數 |
 
-- [ ] **步驟 2：確認失敗，再實作**，重新產生 `init.sql` 並執行 `bun run test:db`
-- [ ] **步驟 3：驗證** — `bunx vitest run tests/pt-schema.test.ts tests/membership-plans.test.ts tests/personal-training.test.ts tests/pt-group.test.ts tests/member-contracts-checkins.test.ts`，以及 lint 與兩個 typecheck
-- [ ] **步驟 4：提交** — `feat(pt): add group size to plans and lessons`
+- [x] **步驟 2：確認失敗，再實作**，重新產生 `init.sql` 並執行 `bun run test:db`
+- [x] **步驟 3：驗證** — `bunx vitest run tests/pt-schema.test.ts tests/membership-plans.test.ts tests/personal-training.test.ts tests/pt-group.test.ts tests/member-contracts-checkins.test.ts`，以及 lint 與兩個 typecheck
+- [x] **步驟 4：提交** — `feat(pt): add group size to plans and lessons`
 
 ---
 
@@ -123,7 +123,7 @@ export function joinPtGroup(tx: DbTransaction, input: { tenantId: string; member
 
 **API**：`partnerIds` 最多 3 個、不可重複、不含 `memberId`；`1 + partnerIds.length` 不得大於 `groupSize`。`POST /api/member/pt/groups/:groupId` 沿用 `/sessions` 的限流設定。GET 只回 `coachName`、`branchName`、`sessionDate`、`startTime`、`endTime`、`groupSize`、`groupCount`、`joined`。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -144,9 +144,9 @@ export function joinPtGroup(tx: DbTransaction, input: { tenantId: string; member
 | 兩位會員用 `Promise.all` 搶最後一個名額 | 一個 201、一個 `GROUP_FULL`，資料庫剛好 2 筆 |
 | 兩位教練同時排同一位夥伴同一時段 | 都正常結束，該夥伴只有一堂，且沒有留下只剩半組的課 |
 
-- [ ] **步驟 2：確認失敗，再實作**
-- [ ] **步驟 3：驗證** — `bunx vitest run tests/pt-group.test.ts tests/pt-recurring.test.ts tests/personal-training.test.ts tests/member-pt.test.ts tests/coach-pt.test.ts tests/pt-conflicts.test.ts`，並確認資料庫日誌沒有 `deadlock detected`
-- [ ] **步驟 4：提交** — `feat(pt): book, extend and join small-group lessons`
+- [x] **步驟 2：確認失敗，再實作**
+- [x] **步驟 3：驗證** — `bunx vitest run tests/pt-group.test.ts tests/pt-recurring.test.ts tests/personal-training.test.ts tests/member-pt.test.ts tests/coach-pt.test.ts tests/pt-conflicts.test.ts`，並確認資料庫日誌沒有 `deadlock detected`
+- [x] **步驟 4：提交** — `feat(pt): book, extend and join small-group lessons`
 
 ---
 
@@ -166,7 +166,7 @@ export function joinPtGroup(tx: DbTransaction, input: { tenantId: string; member
 - 會員取消、加入、約成小班課時，教練通知附姓名與「目前 1／2 人」。取消到 0 人時寫「已無學員」。
 - 名額取消後，仍在名單內的其他會員每次操作收到一則人數通知，文字依設計第 6.7 節。做在 `notifyPtGroup` 與 `cancelPtSession` 共用的一處，會員取消、暫停、轉讓、退款、到期才會一致；整堂取消時沒有剩餘名單，自然不會發。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -182,10 +182,10 @@ export function joinPtGroup(tx: DbTransaction, input: { tenantId: string; member
 | 其中一人的合約暫停、轉讓、全額退款 | 只取消這位 |
 | 其中一人暫停合約，影響 4 堂小班課 | 夥伴只收到 1 則人數通知 |
 
-- [ ] **步驟 2：確認失敗，再實作**
-- [ ] **步驟 3：驗證** — 任務 2 的測試加 `tests/pt-sessions.test.ts`，再跑 `bun run test --run`、lint、兩個 typecheck
-- [ ] **步驟 4：提交** — `feat(pt): cancel one seat or a whole small-group lesson`
-- [ ] **步驟 5：推送分支，交第一次稽核**，先不要做任務 4
+- [x] **步驟 2：確認失敗，再實作**
+- [x] **步驟 3：驗證** — 任務 2 的測試加 `tests/pt-sessions.test.ts`，再跑 `bun run test --run`、lint、兩個 typecheck
+- [x] **步驟 4：提交** — `feat(pt): cancel one seat or a whole small-group lesson`
+- [x] **步驟 5：推送分支，交第一次稽核**，先不要做任務 4
 
 ---
 
@@ -201,7 +201,7 @@ export function joinPtGroup(tx: DbTransaction, input: { tenantId: string; member
 - 還原取消：把原 `groupId`、`groupSize` 傳給 `bookPtSession`，`mustExist` 不設，組內沒有人時以同一個 `group_id` 重建。該時段已被其他課占用時，沿用現有錯誤。
 - 還原排課與取消的效果說明，堂數以 `group_id` 去重，並寫出影響人數。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -216,8 +216,8 @@ export function joinPtGroup(tx: DbTransaction, input: { tenantId: string; member
 | 只還原其中一人的取消，夥伴仍在 | 加回同一堂 |
 | 原名額已被別人補上 | 拒絕，說明已額滿 |
 
-- [ ] **步驟 2：確認失敗，再實作並確認通過**（現有薪資與還原測試不修改）
-- [ ] **步驟 3：提交** — `feat(pt): count a small-group lesson once in payroll and undo`
+- [x] **步驟 2：確認失敗，再實作並確認通過**（現有薪資與還原測試不修改）
+- [x] **步驟 3：提交** — `feat(pt): count a small-group lesson once in payroll and undo`
 
 ---
 
@@ -250,7 +250,7 @@ export type MemberNotice = { memberId: string; title: string; message: string; u
 - `joinPtGroup` 成功時，通知其他仍在名單內的會員。約課、取消等其他通知維持現在的 APP 內通知，不加推播。
 - 限流：`max: 10`、`windowMs: 3_600_000`，鍵為會員 id。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -265,8 +265,8 @@ export type MemberNotice = { memberId: string; title: string; message: string; u
 | 對方關閉推播、在勿擾時段、場館關閉推播 | 有 APP 內通知，沒有呼叫推播 |
 | 推播丟出錯誤 | 仍為 202，通知保留 |
 
-- [ ] **步驟 2：確認失敗，再實作並確認通過**，另跑 `tests/cron-real-db.test.ts` 確認提醒的勿擾時段沒有改變
-- [ ] **步驟 3：提交** — `feat(pt): notify invited partners`
+- [x] **步驟 2：確認失敗，再實作並確認通過**，另跑 `tests/cron-real-db.test.ts` 確認提醒的勿擾時段沒有改變
+- [x] **步驟 3：提交** — `feat(pt): notify invited partners`
 
 ---
 
@@ -288,7 +288,7 @@ export type MemberNotice = { memberId: string; title: string; message: string; u
 - 未登入：`middleware/auth.ts` 在導向 `/login` 前，把有效的 `join` 存進 `sessionStorage`。登入後第一次通過驗證、且目的地是首頁 `/` 時取出，**先刪除**再導向 `/bookings?join=`。補填個人資料等中間頁面不受影響。只存 UUID，不存完整網址，避免被用來導向其他網站。社群登入會離開再回到同一分頁，這個做法仍有效。
 - `class_name` 依人數顯示「一對一教練課」或「小班課・一對二」。邀請按鈕只在未開始、未額滿且自己仍在名單時顯示。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -303,8 +303,8 @@ export type MemberNotice = { memberId: string; title: string; message: string; u
 | 未登入開連結 → 登入 | 導向 `/bookings?join=<同一 UUID>`，`sessionStorage` 已清空 |
 | `join=https://example.com` | 不儲存、不顯示邀請畫面 |
 
-- [ ] **步驟 2：確認失敗，再實作並確認通過**
-- [ ] **步驟 3：提交** — `feat(member): book small-group lessons and invite partners`
+- [x] **步驟 2：確認失敗，再實作並確認通過**
+- [x] **步驟 3：提交** — `feat(member): book small-group lessons and invite partners`
 
 ---
 
@@ -323,7 +323,7 @@ export type MemberNotice = { memberId: string; title: string; message: string; u
 - 後台列表依設計第 9 節加標籤，`pt-sessions.ts` 的清單須回傳套票的人數。
 - 方案的「上課人數」在已有合約時停用。目前的方案資料若沒有「是否已有合約」，不要另加查詢：照常送出，顯示後端的 409 訊息即可。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -336,8 +336,8 @@ export type MemberNotice = { memberId: string; title: string; message: string; u
 | 方案選一對二 | 送出 `groupSize: 2`；期間制不送 |
 | 後台列表：一對二套票上一對一 | 顯示套票類別標示 |
 
-- [ ] **步驟 2：確認失敗，再實作並確認通過**
-- [ ] **步驟 3：提交** — 教練端 `feat(coach): plan small-group lessons`、後台 `feat(admin): sell and manage small-group lessons` 各一個
+- [x] **步驟 2：確認失敗，再實作並確認通過**
+- [x] **步驟 3：提交** — 教練端 `feat(coach): plan small-group lessons`、後台 `feat(admin): sell and manage small-group lessons` 各一個
 
 ---
 
@@ -347,12 +347,12 @@ export type MemberNotice = { memberId: string; title: string; message: string; u
 - 新增：`frontend/e2e/coach-app/small-group-pt.spec.ts`、`frontend/e2e/member-app/small-group-pt.spec.ts`
 - 修改：`docs/product-decisions.md`
 
-- [ ] **步驟 1：端對端測試**
+- [x] **步驟 1：端對端測試**
   - 教練：選夥伴 → 預覽 4 週 → 建立 → 行事曆一格兩人 → 取消整堂與之後的同一時段
   - 會員：約一對二 → 取得連結 → 以未登入的第二位會員開啟 → 登入 → 加入 → 兩人都看到「2／2 人」且看不到對方姓名
   - 會員：用手機號碼邀請 → 第二位會員的首頁出現卡片 → 點擊加入 → 卡片消失
-- [ ] **步驟 2：產品決策** — 依現有最大編號往後新增一條，寫入第 6.1、6.3、6.5、6.6 節的規則，並在決策 48、54、55、71 加註
-- [ ] **步驟 3：完整驗證** — 前後端全套測試、lint、typecheck、三端端對端測試、`init.sql` 與 `schema.ts` 一致
-- [ ] **步驟 4：看畫面** — 會員預約、邀請畫面、教練排課、行事曆、兩端取消視窗、方案表單、後台列表，各看 375、390、820、1440 寬度與深淺色
-- [ ] **步驟 5：用實體手機確認** — 測試環境的連結貼到 LINE（iPhone 與 Android 各一次）與另一個通訊軟體，確認能開啟、登入並回到邀請畫面。無法測試的項目寫進 PR 說明
-- [ ] **步驟 6：提交、推送、開 PR**，先不要合併，把編號交給 Claude 做最終稽核
+- [x] **步驟 2：產品決策** — 依現有最大編號往後新增一條，寫入第 6.1、6.3、6.5、6.6 節的規則，並在決策 48、54、55、71 加註
+- [x] **步驟 3：完整驗證** — 前後端全套測試、lint、typecheck、三端端對端測試、`init.sql` 與 `schema.ts` 一致
+- [x] **步驟 4：看畫面** — 會員預約、邀請畫面、教練排課、行事曆、兩端取消視窗、方案表單、後台列表，各看 375、390、820、1440 寬度與深淺色
+- [ ] **步驟 5：用實體手機確認**（本機無實體裝置，已列入 PR 待驗項目） — 測試環境的連結貼到 LINE（iPhone 與 Android 各一次）與另一個通訊軟體，確認能開啟、登入並回到邀請畫面。無法測試的項目寫進 PR 說明
+- [x] **步驟 6：提交、推送、開 PR**，先不要合併，把編號交給 Claude 做最終稽核

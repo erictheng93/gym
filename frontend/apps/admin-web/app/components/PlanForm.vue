@@ -104,6 +104,15 @@ const term = computed(() => {
               <span v-else-if="term.days" class="field__hint">{{ form.class_counts }} 堂，有效 {{ term.days }} 天</span>
             </div>
           </div>
+
+          <div v-if="form.plan_type === 'COUNT_BASED'" class="field">
+            <label class="field__label req" for="plan-group-size">上課人數</label>
+            <select id="plan-group-size" v-model.number="form.group_size" class="select" aria-describedby="plan-group-size-hint">
+              <option v-for="(label, i) in LABELS.PT_GROUP_SIZE" :key="label" :value="i + 1">{{ label }}</option>
+            </select>
+            <span id="plan-group-size-hint" class="field__hint">簽訂合約後就無法變更上課人數。</span>
+            <span v-if="errors.group_size" class="field__error">{{ errors.group_size }}</span>
+          </div>
         </div>
       </section>
 
@@ -160,6 +169,7 @@ const term = computed(() => {
         </div>
         <div class="plan__body">
           <ul class="feat">
+            <li v-if="form.plan_type === 'COUNT_BASED'">{{ LABELS.PT_GROUP_SIZE[form.group_size - 1] }}套票</li>
             <li v-if="form.plan_type === 'COUNT_BASED' && term.days">有效 {{ term.days }} 天</li>
             <li>{{ form.plan_type === 'COUNT_BASED' ? '團課每次扣一堂' : form.includes_group_classes ? '團課免扣堂' : '團課須以計次合約扣一堂' }}</li>
             <li :class="{ off: !form.allow_transfer }">

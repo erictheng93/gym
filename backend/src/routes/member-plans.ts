@@ -25,6 +25,7 @@ const PLAN_SELECT = {
   durationMonths: membershipPlans.durationMonths,
   classCounts: membershipPlans.classCounts,
   daysPerCount: membershipPlans.daysPerCount,
+  groupSize: membershipPlans.groupSize,
   includesGroupClasses: membershipPlans.includesGroupClasses,
   price: membershipPlans.price,
 };

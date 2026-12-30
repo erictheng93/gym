@@ -189,6 +189,7 @@ export const membershipPlans = pgTable('membership_plans', {
   durationMonths: integer('duration_months'),
   classCounts: integer('class_counts'),
   daysPerCount: integer('days_per_count').notNull().default(DEFAULT_DAYS_PER_COUNT),
+  groupSize: integer('group_size').notNull().default(1),
   includesGroupClasses: boolean('includes_group_classes').notNull().default(true),
   price: decimal('price', { precision: 12, scale: 2 }).notNull(),
   allowPause: boolean('allow_pause').notNull().default(false),
@@ -202,6 +203,7 @@ export const membershipPlans = pgTable('membership_plans', {
   branchId: uuid('branch_id').references(() => branches.id),
 }, (table) => [
   check('membership_plans_days_per_count_valid', sql`${table.daysPerCount} BETWEEN 1 AND 365`),
+  check('membership_plans_group_size_valid', sql`${table.groupSize} BETWEEN 1 AND 4`),
   check('membership_plans_term_valid', sql`${table.planType} <> 'COUNT_BASED' OR ${table.classCounts}::bigint * ${table.daysPerCount} <= 3650`),
   index('idx_membership_plans_tenant').on(table.tenantId),
   index('idx_membership_plans_branch').on(table.branchId),
@@ -1389,6 +1391,8 @@ export const coachTimeOff = pgTable('coach_time_off', {
 
 export const ptSessions = pgTable('pt_sessions', {
   id: uuid('id').primaryKey().defaultRandom(),
+  groupId: uuid('group_id'),
+  groupSize: integer('group_size').notNull().default(1),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   branchId: uuid('branch_id').notNull().references(() => branches.id),
   coachId: uuid('coach_id').notNull().references(() => employees.id),
@@ -1413,8 +1417,12 @@ export const ptSessions = pgTable('pt_sessions', {
   index('idx_pt_sessions_coach_date').on(table.coachId, table.sessionDate),
   index('idx_pt_sessions_member_date').on(table.memberId, table.sessionDate),
   index('idx_pt_sessions_contract').on(table.contractId),
+  check('pt_sessions_group_valid', sql`(${table.groupId} IS NULL AND ${table.groupSize} = 1)
+    OR (${table.groupId} IS NOT NULL AND ${table.groupSize} BETWEEN 2 AND 4)`),
   uniqueIndex('uq_pt_sessions_booked_start').on(table.coachId, table.sessionDate, table.startTime)
-    .where(sql`${table.status} = 'BOOKED'`),
+    .where(sql`${table.status} = 'BOOKED' AND ${table.groupId} IS NULL`),
+  uniqueIndex('uq_pt_sessions_group_member').on(table.groupId, table.memberId)
+    .where(sql`${table.groupId} IS NOT NULL AND ${table.status} <> 'CANCELLED'`),
 ]);
 
 // Coach-Member Assignments (which members are assigned to which coach)

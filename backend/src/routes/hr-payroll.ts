@@ -458,7 +458,13 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
         from salary_records s where s.employee_id=employees.id and s.tenant_id=${tenantId} and s.period=${period}), ${rates.commissionPercent}::numeric) end`,
       ptBonus: sql<number>`(select coalesce(sum(case j.code when 'SRCOACH' then ${rates.seniorCoachBonus}::int
           when 'COACH' then ${rates.coachBonus}::int else 0 end),0)
-        from pt_sessions p join job_titles j on j.id=coalesce(
+        from (
+          select distinct on (coalesce(group_id, id)) coach_id, session_date
+          from pt_sessions
+          where tenant_id=${tenantId} and coach_id=employees.id
+            and session_date>=${start} and session_date<${end}
+            and status in ('COMPLETED','NO_SHOW') and count_deducted
+        ) p join job_titles j on j.id=coalesce(
           (select to_job_title_id from promotion_records h where h.employee_id=p.coach_id
             and h.effective_date<=p.session_date and h.to_job_title_id is not null
             order by effective_date desc, created_at desc limit 1),
@@ -470,10 +476,7 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
               and a.created_at >= ((p.session_date + 1)::timestamp at time zone 'Asia/Taipei')
               -- An undone title change, and its undo, never counted
               and a.reverts_operation_id is null and not exists (select 1 from audit_logs undo where undo.reverts_operation_id=a.operation_id)
-            order by a.created_at limit 1), employees.job_title_id)
-        where p.tenant_id=${tenantId}
-        and p.coach_id=employees.id and p.session_date>=${start} and p.session_date<${end}
-        and p.status in ('COMPLETED','NO_SHOW') and p.count_deducted)`,
+            order by a.created_at limit 1), employees.job_title_id))`,
       groupCount: sql<number>`(select count(*) from class_sessions s join branches b on b.id=s.branch_id
         where s.instructor_id=employees.id and b.tenant_id=${tenantId} and s.session_status='COMPLETED'
         and s.session_date>=${start} and s.session_date<${end})`,

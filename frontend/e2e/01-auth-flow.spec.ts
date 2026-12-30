@@ -75,6 +75,8 @@ test.describe('登入流程', () => {
 
   test('清除 cookies 後造訪受保護頁面會被導向登入頁', async ({ page, context }) => {
     await login(page, TEST_USERS.admin)
+    // A pending dashboard request would redirect on 401 during the next navigation.
+    await expect(page.locator('.bento .feed, .bento .empty-state').first()).toBeVisible()
     await context.clearCookies()
 
     await goto(page, '/members')

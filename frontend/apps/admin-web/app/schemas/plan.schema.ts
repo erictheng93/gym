@@ -60,6 +60,7 @@ export const planBaseSchema = z.object({
   duration_months: durationMonths.max(120, VALIDATION.DURATION_MAX).nullable().optional(),
   class_counts: classCounts.nullable().optional(),
   days_per_count: daysPerCount.optional(),
+  group_size: z.number().int().min(1).max(4).default(1),
 
   allow_transfer: z.boolean().default(false),
 
@@ -77,7 +78,7 @@ export const planBaseSchema = z.object({
 
 // 切換類型後只驗證畫面上仍可編輯的欄位。
 function planFormSchema(editing: boolean) {
-  const base = planBaseSchema.omit({ duration_months: true, class_counts: true, days_per_count: true })
+  const base = planBaseSchema.omit({ duration_months: true, class_counts: true, days_per_count: true, group_size: true })
   // 舊方案的名稱、說明與月數可能超出新增頁的限制，仍須能編輯。
   const common = editing ? base.extend({
     name: z.string().trim().min(1, PAGES.PLANS.ERROR_NAME_REQUIRED),
@@ -91,6 +92,7 @@ function planFormSchema(editing: boolean) {
     countTermSchema.safeExtend({
       ...common.shape,
       plan_type: z.literal('COUNT_BASED'),
+      group_size: planBaseSchema.shape.group_size,
     }),
   ])
 }
@@ -135,7 +137,7 @@ export const planFormToInput = (form: CreatePlanInput | UpdatePlanInput): PlanIn
     price: Number(form.price),
     ...(form.plan_type === 'TIME_BASED'
       ? { durationMonths: form.duration_months }
-      : { classCounts: form.class_counts, daysPerCount: form.days_per_count }),
+      : { classCounts: form.class_counts, daysPerCount: form.days_per_count, groupSize: form.group_size }),
     description: form.description?.trim() || '',
     allowTransfer: form.allow_transfer,
     includesGroupClasses: form.includes_group_classes,
@@ -153,6 +155,7 @@ export const planToForm = (plan: Plan): PlanFormValues => ({
   duration_months: plan.durationMonths || 1,
   class_counts: plan.classCounts || 10,
   days_per_count: plan.daysPerCount,
+  group_size: plan.groupSize ?? 1,
   allow_transfer: plan.allowTransfer,
   includes_group_classes: plan.includesGroupClasses,
   allow_pause: plan.allowPause,

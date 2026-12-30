@@ -97,3 +97,33 @@ it('closes overdue bookings once and rejects staff-only authentication', async (
     await db.update(tenants).set({ settings: tenant!.settings }).where(eq(tenants.id, TEST_TENANT_ID));
   }
 });
+
+it.each(['/sessions', '/sessions/recurring'])('rejects an invalid roster on %s before booking anyone', async path => {
+  const schedule = path === '/sessions' ? { sessionDate: date } : { dates: [date, addDays(date, 7)] };
+  for (const roster of [
+    { groupSize: 0 }, { groupSize: 2.5 },
+    { partnerIds: [TEST_MEMBER_B_ID] },
+    { groupSize: 3, partnerIds: [TEST_MEMBER_B_ID, TEST_MEMBER_B_ID.toUpperCase()] },
+    { groupSize: 4, partnerIds: ['invalid'] },
+  ]) {
+    const response = await req(path, 'POST', { ...schedule, startTime: '09:00', memberId: TEST_MEMBER_ID, ...roster });
+    expect(response.status).toBe(400);
+    expect((await response.json()).code).toBe('VALIDATION_ERROR');
+  }
+});
+
+it('shows the lesson capacity, current headcount and package size separately for staff', async () => {
+  expect((await req('/availability', 'PUT', { weekly })).status).toBe(200);
+  const sessionDate = addDays(date, 14);
+  const response = await req('/sessions', 'POST', { memberId: TEST_MEMBER_ID, sessionDate, startTime: '09:00', groupSize: 4 });
+  expect(response.status).toBe(201);
+  const { data } = await response.json();
+  expect(data).toMatchObject({ memberId: TEST_MEMBER_ID, groupId: expect.any(String), groupSize: 4, groupCount: 1 });
+  const query = '?from=' + sessionDate + '&to=' + sessionDate;
+  const group = { id: data.id, groupId: data.groupId, groupSize: 4, groupCount: 1 };
+  expect((await (await req('/sessions' + query)).json()).data).toMatchObject([group]);
+  const staff = createAuthClient(await getAuthToken());
+  expect(await (await staff.get('/api/pt-sessions' + query)).json()).toMatchObject({
+    data: [{ ...group, planGroupSize: 1 }], pagination: { total: 1 },
+  });
+});

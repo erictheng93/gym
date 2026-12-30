@@ -22,6 +22,7 @@ export interface MemberContract {
   paidAmount: number
   paymentStatus: 'UNPAID' | 'PARTIAL' | 'PAID' | string
   includesGroupClasses: boolean | null
+  groupSize?: number
   planName: string | null
   planType: 'TIME_BASED' | 'COUNT_BASED' | null
 }

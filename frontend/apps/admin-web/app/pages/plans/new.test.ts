@@ -24,7 +24,7 @@ vi.stubGlobal('usePlans', () => ({
   updatePlan: mockUpdatePlan,
   getPlan: async () => ({
     id: 'plan-1', name: '十堂課', code: 'PT-10', planType: 'COUNT_BASED', price: 5000,
-    classCounts: 10, daysPerCount: 10, isActive: true, allowTransfer: true,
+    classCounts: 10, daysPerCount: 10, groupSize: 3, isActive: true, allowTransfer: true,
     includesGroupClasses: true, allowPause: true
   })
 }))
@@ -90,6 +90,12 @@ describe('plans/new.vue', () => {
     await codeInput(wrapper).setValue('PT-10')
     expect(wrapper.text()).toContain('每堂有效天數')
     expect(wrapper.text()).toContain('10 堂，有效 70 天')
+    expect(wrapper.get('label[for="plan-group-size"]').text()).toBe('上課人數')
+    const size = wrapper.get<HTMLSelectElement>('#plan-group-size')
+    expect(size.element.value).toBe('1')
+    expect(size.findAll('option').map(o => o.text())).toEqual(['一對一', '一對二', '一對三', '一對四'])
+    await size.setValue('2')
+    expect(wrapper.get('.preview').text()).toContain('一對二')
     const [price, counts, days] = numberInputs(wrapper)
     await price!.setValue(5000)
     await counts!.setValue(20)
@@ -104,6 +110,7 @@ describe('plans/new.vue', () => {
 
     const body = mockCreatePlan.mock.calls[0]![0]
     expect(body).toMatchObject({ planType: 'COUNT_BASED', classCounts: 10, daysPerCount: 10, allowTransfer: true })
+    expect(body).toHaveProperty('groupSize', 2)
     expect(body).not.toHaveProperty('durationMonths')
     expect(Object.keys(body).some(k => k.includes('_'))).toBe(false)
   })
@@ -127,6 +134,7 @@ describe('plans/new.vue', () => {
     await types.find(b => b.text() === LABELS.CONTRACT_TYPE.TIME_BASED)!.trigger('click')
     await submit(wrapper)
     expect(mockCreatePlan.mock.calls[0]![0]).not.toHaveProperty('daysPerCount')
+    expect(mockCreatePlan.mock.calls[0]![0]).not.toHaveProperty('groupSize')
   })
 
   it('sends isActive=false for a plan created as disabled', async () => {
@@ -233,18 +241,22 @@ describe('plans/[planId]/edit.vue', () => {
     const wrapper = mount(PlansEdit)
     await flushPromises()
     expect(wrapper.text()).toContain('10 堂，有效 100 天')
+    expect(wrapper.get<HTMLSelectElement>('#plan-group-size').element.value).toBe('3')
     await wrapper.get(selector).setValue(value)
     await submit(wrapper)
     expect(mockUpdatePlan).toHaveBeenCalledWith('plan-1', expect.objectContaining({ daysPerCount: 10 }))
+    expect(mockUpdatePlan.mock.calls[0]![1]).toHaveProperty('groupSize', 3)
   })
 
   it('keeps allowing existing long descriptions and durations on edit', async () => {
     const wrapper = mount(PlansEdit)
     await flushPromises()
     await wrapper.findAll('.segmented button').find(b => b.text() === LABELS.CONTRACT_TYPE.TIME_BASED)!.trigger('click')
+    expect(wrapper.find('#plan-group-size').exists()).toBe(false)
     await wrapper.get('#plan-duration').setValue(121)
     await wrapper.get('#plan-desc').setValue('課'.repeat(501))
     await submit(wrapper)
+    expect(mockUpdatePlan.mock.calls[0]![1]).toHaveProperty('groupSize', 1)
     expect(mockUpdatePlan).toHaveBeenCalledWith('plan-1', expect.objectContaining({ durationMonths: 121, description: '課'.repeat(501) }))
   })
 

@@ -84,3 +84,9 @@ export function memberPreferences(stored: unknown): NotificationPreferences {
     smsFallback: prefs?.smsFallback ?? DEFAULT_PREFERENCES.smsFallback,
   };
 }
+
+export function inQuietHours(prefs: NotificationPreferences, now: Date) {
+  const time = now.toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit' });
+  const { enabled, start, end } = prefs.quietHours;
+  return enabled && (start < end ? start <= time && time < end : start > end && (time >= start || time < end));
+}

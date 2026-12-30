@@ -381,6 +381,7 @@ export const useNotificationPreferences = () => {
 
   const getNotificationTypeLabel = (type: string): string => {
     const labels: Record<string, string> = {
+      pt_invited: '小班課邀請',
       booking_confirmation: '預約確認',
       booking_reminder_24h: '課程提醒 (24小時前)',
       booking_reminder_2h: '課程提醒 (2小時前)',

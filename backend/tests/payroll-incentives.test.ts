@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
-import { db, auditLogs, branches, classSessions, contractLogs, contracts, employeeBranches, employees, jobTitles, leaveRequests, payments, promotionRecords, ptSessions, salaryRecords } from '../src/db/index.js';
+import { db, auditLogs, branches, classSessions, contractLogs, contracts, employeeBranches, employees, jobTitles, leaveRequests, members, payments, promotionRecords, ptSessions, salaryRecords } from '../src/db/index.js';
 import { addMonths, localToday } from '../src/utils/report-dates.js';
 import { markPtAttendance } from '../src/services/personal-training.js';
 import { baseSalaryFor } from '../src/services/payroll-base.js';
@@ -37,6 +37,58 @@ async function generate(period: string, id = coach) {
   const [row] = await db.select().from(salaryRecords).where(and(eq(salaryRecords.employeeId, id), eq(salaryRecords.period, period)));
   return row;
 }
+
+async function bookPair(deductNoShow = false) {
+  expect((await api.patch('/api/tenant/settings', { system: {
+    payrollSettings: { coachBonus: 300 }, bookingSettings: { deductNoShow },
+  } })).status).toBe(200);
+  const sessionDate = localToday();
+  const partnerId = crypto.randomUUID();
+  const contractId = crypto.randomUUID();
+  const { branchId, tenantId } = identity;
+  await db.insert(members).values({ id: partnerId, branchId, tenantId, fullName: 'Partner',
+    memberCode: 'PT-PAIR', phone: '0912123001', joinDate: sessionDate });
+  const pack = { planId: TEST_COUNT_PLAN_ID, remainingCounts: 5, soldCounts: 5 };
+  await db.update(contracts).set(pack).where(eq(contracts.id, TEST_CONTRACT_ID));
+  const endDate = addMonths(sessionDate, 1);
+  await db.insert(contracts).values({ ...pack, id: contractId, branchId, tenantId, memberId: partnerId, contractNo: 'PT-PAIR',
+    status: 'ACTIVE', startDate: sessionDate, endDate, originalEndDate: endDate, totalAmount: '1000' });
+  const pair = { ...identity, coachId: coach, bookedBy: 'COACH' as const, sessionDate,
+    startTime: '13:00', endTime: '14:00', groupSize: 2, groupId: crypto.randomUUID() };
+  const seats = await db.insert(ptSessions).values([pair, { ...pair, memberId: partnerId, contractId }]).returning();
+  return async (index: number, attended: boolean) => {
+    const result = await db.transaction(tx => markPtAttendance(tx, seats[index]!.id, {
+      coachId: coach, attended, now: new Date(sessionDate + 'T13:00:00+08:00'),
+    }));
+    expect(result.ok).toBe(true);
+  };
+}
+
+it('pays one PT bonus for two attendees, plus one for each individual lesson', async () => {
+  const mark = await bookPair();
+  await mark(0, true);
+  await mark(1, true);
+  expect((await generate(month)).bonus).toBe('300.00');
+  await db.insert(ptSessions).values([14, 15].map(hour => ({ ...identity, coachId: coach, bookedBy: 'COACH' as const,
+    sessionDate: localToday(), startTime: hour + ':00', endTime: (hour + 1) + ':00', status: 'COMPLETED' as const, countDeducted: true })));
+  expect((await generate(month)).bonus).toBe('900.00');
+});
+
+it('pays while either seat is charged and removes the bonus after the only attendee is corrected', async () => {
+  const mark = await bookPair();
+  await mark(0, false);
+  await mark(1, true);
+  expect((await generate(month)).bonus).toBe('300.00');
+  await mark(1, false);
+  expect((await generate(month)).bonus).toBe('0.00');
+});
+
+it('pays once for a pair of charged no-shows', async () => {
+  const mark = await bookPair(true);
+  await mark(0, false);
+  await mark(1, false);
+  expect((await generate(month)).bonus).toBe('300.00');
+});
 
 it('counts a visiting coach’s group and PT once each and debits one PT credit', async () => {
   const other = crypto.randomUUID();

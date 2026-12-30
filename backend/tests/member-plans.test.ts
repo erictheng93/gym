@@ -54,7 +54,8 @@ describe('member plan catalogue', () => {
     expect(ids).not.toContain(OTHER_BRANCH_PLAN_ID);
     expect(ids).not.toContain(TEST_PLAN_B_ID);
     expect(ids[0]).toBe(ALL_BRANCH_PLAN_ID);
-    const plan = data.find((p: { id: string }) => p.id === TEST_PLAN_ID);
+    const { groupSize, ...plan } = data.find((p: { id: string }) => p.id === TEST_PLAN_ID);
+    expect(groupSize).toBe(1);
     expect(plan).toEqual({
       id: TEST_PLAN_ID, name: 'Test Monthly Plan', planType: 'TIME_BASED', description: null,
       durationMonths: 1, classCounts: null, daysPerCount: 7, includesGroupClasses: true, price: 1000,

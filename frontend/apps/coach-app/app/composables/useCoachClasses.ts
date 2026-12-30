@@ -6,6 +6,7 @@ import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
  * Supports offline caching and attendance queue for unreliable network conditions.
  */
 
+import { ptLessons } from '../utils/ptLessons'
 import { useCoachPt, type CoachPtSession } from './useCoachPt'
 import type { CoachSession } from '../types/coach'
 import { deduplicateRequest } from '../utils/debounce'
@@ -382,8 +383,8 @@ export function useCoachDay() {
 
   const sessions = computed(() => [
     ...groups.value.map(s => ({ ...s, students: s.bookings.map(b => b.member_name).join('、') || '尚無學員', path: '/classes/' + s.id })),
-    ...personal.value.map(s => ({
-      id: s.id, class_name: '一對一教練課', students: s.memberName, duration_minutes: 60,
+    ...ptLessons(personal.value).map(s => ({
+      id: s.id, class_name: s.title || '一對一教練課', students: s.names, duration_minutes: 60,
       scheduled_at: s.sessionDate + 'T' + s.startTime, status: s.status === 'BOOKED' ? 'SCHEDULED' : s.status,
       path: '/schedule?date=' + s.sessionDate + '&pt=' + s.id,
     })).filter(s => !filter.value || s.status === filter.value),

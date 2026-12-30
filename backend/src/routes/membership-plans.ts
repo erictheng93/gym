@@ -19,6 +19,7 @@ const planFieldsSchema = z.object({
   durationMonths: z.number().int().min(1).optional(),
   classCounts: z.number().int().min(1).optional(),
   daysPerCount: z.number().int().min(1).max(365).optional(),
+  groupSize: z.number().int().min(1).max(4).optional(),
   price: z.union([z.string().trim().min(1), z.number()]).transform(Number).pipe(
     z.number().min(0, '價格不可為負數').max(99_999_999.99).multipleOf(0.01),
   ),
@@ -50,6 +51,7 @@ const MEMBERSHIP_PLAN_SELECT = {
   durationMonths: membershipPlans.durationMonths,
   classCounts: membershipPlans.classCounts,
   daysPerCount: membershipPlans.daysPerCount,
+  groupSize: membershipPlans.groupSize,
   price: membershipPlans.price,
   includesGroupClasses: membershipPlans.includesGroupClasses,
   allowPause: membershipPlans.allowPause,
@@ -141,8 +143,10 @@ app.get('/:id', async (c) => {
   });
 });
 
-function countTermError(plan: { planType: string; classCounts?: number | null; daysPerCount?: number }) {
-  if (plan.planType !== 'COUNT_BASED') return;
+function planTermError(plan: { planType: string; classCounts?: number | null; daysPerCount?: number; groupSize?: number }) {
+  if (plan.planType === 'TIME_BASED') {
+    return (plan.groupSize ?? 1) > 1 ? '期間制方案的上課人數只能是 1 人' : undefined;
+  }
   if (!plan.classCounts) return '計次制方案需要設定堂數';
   return plan.classCounts * (plan.daysPerCount ?? DEFAULT_DAYS_PER_COUNT) > 3650
     ? '堂數 × 每堂有效天數不可超過 3,650 天' : undefined;
@@ -159,7 +163,7 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createPlanSche
     return c.json({ success: false, error: '時間制方案需要設定月數' }, 400);
   }
 
-  const error = countTermError(data);
+  const error = planTermError(data);
   if (error) return c.json({ success: false, error }, 400);
 
   const branchIds = await getStaffBranchIds(c);
@@ -197,23 +201,26 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updatePlan
 
   const scope = and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId), await managerBranchFilter(c, membershipPlans.branchId));
   return db.transaction(async tx => {
-    // Serialize partial changes so counts and days are validated against the same version.
+    // Serialize partial changes so all plan terms are validated against the same version.
     const [current] = await tx.select({
       planType: membershipPlans.planType,
       classCounts: membershipPlans.classCounts,
       daysPerCount: membershipPlans.daysPerCount,
+      groupSize: membershipPlans.groupSize,
     }).from(membershipPlans).where(scope).for('update');
     if (!current) return c.json({ success: false, error: '方案不存在' }, 404);
 
-    // Check-in reads the type from the plan, even for existing contracts.
-    if (data.planType && current.planType !== data.planType) {
+    // Existing contracts read their plan type and group size from the plan.
+    const next = { ...current, ...data };
+    if (next.planType !== current.planType || next.groupSize !== current.groupSize) {
       const [used] = await tx.select({ id: contracts.id }).from(contracts).where(eq(contracts.planId, id)).limit(1);
       if (used) {
-        return c.json({ success: false, error: '此方案已有合約使用，不可變更方案類型；請另建新方案' }, 409);
+        const field = next.planType !== current.planType ? '方案類型' : '上課人數';
+        return c.json({ success: false, error: `此方案已有合約使用，不可變更${field}；請另建新方案` }, 409);
       }
     }
 
-    const error = countTermError({ ...current, ...data });
+    const error = planTermError(next);
     if (error) return c.json({ success: false, error }, 400);
     const [updated] = await tx.update(membershipPlans)
       .set({ ...data, price: data.price?.toString(), updatedAt: new Date() })
