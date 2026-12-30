@@ -38,6 +38,8 @@ test.describe('BI 報表', () => {
   })
 
   test('較慢的舊報表不會覆蓋新期間的數字', async ({ page }) => {
+    // The dashboard also fetches revenue. Let it finish before intercepting the two report periods.
+    await expect(page.locator('.bento .feed, .bento .empty-state').first()).toBeVisible()
     let release!: () => void
     const held = new Promise<void>(resolve => { release = resolve })
     let oldRequests = 0
