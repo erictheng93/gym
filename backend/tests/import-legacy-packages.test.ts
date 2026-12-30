@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { branches, contracts, db, jobTitles, legacyRecords, members, membershipPlans, payments, tenants } from '../src/db/index.js';
+import { runContractExpiryCheck } from '../src/cron/contract-expiry.js';
 import { IMPORTERS, importLegacy } from '../src/db/legacy/run.js';
 import type { Importer } from '../src/db/legacy/types.js';
 import { groupSizeOf } from '../src/db/legacy/wording.js';
@@ -126,6 +127,20 @@ it('imports active packages as active even after their end date, and lists those
   expect(stored.map(c => [c.status, c.remainingCounts, c.originalEndDate, c.endDate])).toEqual([['ACTIVE', 4, '2026-12-31', '2026-12-31'], ['ACTIVE', 5, '2027-01-01', '2027-01-01'],
     ['ACTIVE', 6, '2027-01-02', '2027-01-02'], ['ACTIVE', 10, '2024-03-11', '2024-03-11']]);
   expect((await db.select().from(members).where(inArray(members.id, stored.map(c => c.memberId)))).map(m => m.status)).toEqual(['ACTIVE', 'ACTIVE', 'ACTIVE']);
+});
+
+it('keeps an imported package past its end date active through the daily expiry job until its lessons are used', async () => {
+  await customer('c1');
+  await pack('p1', 'c1', { status: 'Active', remainingSessions: 4, purchaseDate: '2024-01-01 01:00:00' });
+  await run(true);
+  const { targetId } = await recordOf('Package', 'p1');
+  const state = async () => (await db.select({ contract: contracts.status, member: members.status, left: contracts.remainingCounts }).from(contracts)
+    .innerJoin(members, eq(members.id, contracts.memberId)).where(eq(contracts.id, targetId!)))[0];
+  await runContractExpiryCheck();
+  expect(await state()).toEqual({ contract: 'ACTIVE', member: 'ACTIVE', left: 4 });
+  await db.update(contracts).set({ remainingCounts: 0 }).where(eq(contracts.id, targetId!));
+  await runContractExpiryCheck();
+  expect(await state()).toEqual({ contract: 'EXPIRED', member: 'EXPIRED', left: 0 });
 });
 
 it('archives every old course type', async () => {
