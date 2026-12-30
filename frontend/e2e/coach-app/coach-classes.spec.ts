@@ -89,6 +89,7 @@ test('records attendance for only the selected booking and adjusts the pass', as
   await goto(page, `/classes/${rollCall.session.id}`)
   await expect(first.getByRole('button', { name: '已出席' })).toBeVisible()
   await second.getByRole('button', { name: '未到' }).click()
+  await page.getByLabel('更正原因').fill('點錯學員')
   await page.getByRole('button', { name: '確認', exact: true }).click()
   await expect.poll(() => readBooking(secondBooking.id)).toMatchObject({
     bookingStatus: 'NO_SHOW', countDeducted: false, attendedAt: null,
