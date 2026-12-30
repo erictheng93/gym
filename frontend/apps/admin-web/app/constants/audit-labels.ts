@@ -11,7 +11,7 @@ export const resourceLabels: Record<string, string> = {
   members: '會員', leads: '名單', lead_activities: '跟進紀錄', membership_plans: '會籍方案', classes: '課程', class_schedules: '課表',
   class_sessions: '課堂', class_records: '上課紀錄', class_reviews: '課程評價', coupons: '優惠券', coupon_usages: '優惠券使用', campaigns: '活動',
   branches: '分店', shift_schedules: '班別', employee_shifts: '排班', revenue_targets: '營收目標', kpi_templates: '績效範本',
-  branch_notification_config: '分店通知設定', contracts: '合約', contract_logs: '合約紀錄', payments: '付款', bookings: '預約',
+  branch_notification_config: '分店通知設定', contracts: '合約', contract_templates: '合約範本', contract_logs: '合約紀錄', payments: '付款', bookings: '預約',
   check_ins: '入場', pt_sessions: '教練課', users: '帳號', employees: '員工', job_titles: '職位', attendances: '出勤',
   employee_branches: '員工其他分店', member_branches: '會員其他分店',
   leave_requests: '請假', leave_balances: '假別餘額', leave_approval_logs: '請假簽核', makeup_requests: '補打卡', makeup_approval_logs: '補打卡簽核',
@@ -30,7 +30,9 @@ export const fieldLabels: Record<string, string> = {
   token_version: '登入憑證版本', member_code: '會員代碼', normalized_phone: '標準化電話', gender: '性別', id_number: '身分證字號',
   address: '地址', emergency_contact: '緊急聯絡人', emergency_phone: '緊急聯絡電話',
   sales_person_id: '業務人員編號', join_date: '入會日期', tags: '標籤', avatar: '頭像', height: '身高',
-  contract_no: '合約號碼', member_id: '會員編號', plan_id: '方案編號', sign_date: '簽約日期',
+  template_id: '合約範本編號', version: '版本', body: '條款內容',
+  guardian_name: '法定代理人姓名', guardian_phone: '法定代理人電話', guardian_signature: '法定代理人簽名',
+  contract_no: '合約號碼', member_id: '會員編號', plan_id: '方案編號', sign_date: '簽約日期', review_delivered_on: '交付審閱日',
   start_date: '開始日期', original_end_date: '原訂結束日', sold_counts: '售出堂數', remaining_counts: '剩餘堂數',
   total_amount: '合約總額', paid_amount: '已付金額', payment_status: '付款狀態',
   digital_signature: '電子簽名', contract_pdf: '合約 PDF', transferred_from_contract_id: '轉入來源合約編號',
@@ -93,7 +95,7 @@ export const fieldLabels: Record<string, string> = {
   weight: '體重', body_fat: '體脂率', muscle_mass: '肌肉量', bmi: 'BMI', raw_data: '原始資料', goal_type: '目標類型', target_value: '目標值', current_value: '目前值',
   target_days: '目標天數', target_minutes: '目標分鐘', duration: '時長', calories: '熱量', exercises: '運動項目',
   subscription_id: '訂閱編號', invoice_number: '帳單號碼', amount_subtotal: '小計', amount_tax: '稅額', amount_total: '總計', currency: '幣別', due_date: '到期日',
-  period_start: '期間開始', period_end: '期間結束', payment_transaction_id: '交易編號', line_items: '明細', plan_type: '訂閱方案', billing_cycle: '計費週期',
+  period_start: '期間開始', period_end: '期間結束', payment_transaction_id: '交易編號', line_items: '明細', plan_type: '方案類型', billing_cycle: '計費週期',
   current_period_start: '本期開始', current_period_end: '本期結束', monthly_price: '月費', yearly_price: '年費',
   slug: '網址代稱', tenant_status: '場館狀態',
   trial_ends_at: '試用到期', next_billing_date: '下次計費日',
@@ -104,7 +106,7 @@ export const fieldLabels: Record<string, string> = {
 const time = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'medium' })
 const statusLabels: Record<string, Record<string, string>> = { members: STATUS.MEMBER, contracts: STATUS.CONTRACT, payments: STATUS.PAYMENT_RECORD }
 const valueLabels: Record<string, Record<string, string>> = {
-  gender: LABELS.GENDER, payment_method: LABELS.PAYMENT_METHOD, payment_status: STATUS.PAYMENT
+  plan_type: LABELS.CONTRACT_TYPE, gender: LABELS.GENDER, payment_method: LABELS.PAYMENT_METHOD, payment_status: STATUS.PAYMENT
 }
 /** Readable form of one recorded value; anything without a label is shown as stored. */
 export function auditValue(resourceType: string, field: string, value: unknown): string {

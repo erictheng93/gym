@@ -606,17 +606,14 @@ export const PAGES = {
     // Signature
     SIGN_CONTRACT: '合約簽署',
     RESIGN_CONTRACT: '重新簽名',
-    SAVE_SIGNATURE: '儲存簽名',
     SIGNED: '已簽名',
     NOT_SIGNED: '尚未簽名',
-    SIGN_REQUIRED_TO_ACTIVATE: '雙方簽名後才能啟用合約',
-    SIGNATURE_SAVE_FAILED_AFTER_CREATE: '合約已建立，但簽名儲存失敗，請於合約頁重新簽名',
+    SIGN_REQUIRED_TO_ACTIVATE: '完成簽名後才能啟用合約',
     // New Contract
     CREATE_TITLE: '新增合約',
     CREATE_CONTRACT: '建立會員合約',
     STEP_SELECT_PLAN: '選擇方案',
     STEP_CONFIRM: '確認資訊',
-    STEP_SIGN: '簽名確認',
     SELECT_MEMBER_PLAN: '選擇會員與方案',
     SELECT_MEMBER: '選擇會員',
     SELECT_MEMBER_PLACEHOLDER: '請選擇會員',
@@ -626,9 +623,6 @@ export const PAGES = {
     SELECT_BRANCH_PLACEHOLDER: '請選擇分店',
     SELECT_START_DATE: '開始日期',
     CONFIRM_CONTRACT_INFO: '確認合約資訊',
-    SIGN_INSTRUCTION: '請會員於下方簽名區簽名，簽名後將作為合約確認依據。',
-    SIGN_LEGAL_NOTE: '電子簽名具有與紙本簽名同等法律效力。',
-    COMPLETE_SIGN: '完成簽約',
     // Summary
     MEMBER_NAME: '會員姓名',
     MEMBER_CODE: '會員編號',
@@ -637,7 +631,6 @@ export const PAGES = {
     PAYMENT_INFO: '付款資訊',
     TOTAL_AMOUNT: '合約總金額',
     NOTES_PLACEHOLDER: '輸入備註 (選填)...',
-    CONTRACT_TERMS: '合約條款摘要',
     // Plan preview
     DURATION_LABEL: '期限',
     VALIDITY: '有效期限',
@@ -648,7 +641,6 @@ export const PAGES = {
     ERROR_SELECT_BRANCH: '請選擇分店',
     ERROR_SELECT_START_DATE: '請選擇開始日期',
     ERROR_AMOUNT_POSITIVE: '金額必須大於 0',
-    ERROR_SIGNATURE_REQUIRED: '請簽名確認',
     ERROR_CREATE_FAILED: '建立合約失敗，請稍後再試',
     // Units
     MONTHS: '個月',

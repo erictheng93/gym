@@ -70,7 +70,6 @@ const getCoordinates = (e: MouseEvent | TouchEvent) => {
 const startDrawing = (e: MouseEvent | TouchEvent) => {
   e.preventDefault()
   isDrawing.value = true
-  hasSignature.value = true
 
   const coords = getCoordinates(e)
   lastX = coords.x
@@ -83,10 +82,12 @@ const draw = (e: MouseEvent | TouchEvent) => {
 
   const coords = getCoordinates(e)
 
+  if (coords.x === lastX && coords.y === lastY) return
   ctx.beginPath()
   ctx.moveTo(lastX, lastY)
   ctx.lineTo(coords.x, coords.y)
   ctx.stroke()
+  hasSignature.value = true
 
   lastX = coords.x
   lastY = coords.y
@@ -184,7 +185,7 @@ defineExpose({
   height: 200px;
   border: 2px dashed var(--color-border-strong);
   border-radius: var(--radius-lg);
-  background: var(--color-bg-primary);
+  background: #fff;
   overflow: hidden;
   transition: border-color var(--duration-fast) var(--ease-out);
 }
@@ -214,7 +215,7 @@ defineExpose({
   flex-direction: column;
   align-items: center;
   gap: var(--space-sm);
-  color: var(--color-text-tertiary);
+  color: #64646a;
   font-size: 14px;
   pointer-events: none;
 }

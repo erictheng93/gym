@@ -35,6 +35,7 @@ const routes: Record<string, { roles: string[]; reads?: string[] }> = {
   '/admin/audit-logs': { roles: ['manager'] },
   '/admin/users': { roles: ['manager'] },
   '/admin/roles': { roles: ['manager'] },
+  '/admin/contract-templates': { roles: ['manager'] },
   '/admin/branding': { roles: ['manager'] },
   '/admin/settings': { roles: ['manager'] },
   '/admin/member-analytics': { roles: ['manager'] },

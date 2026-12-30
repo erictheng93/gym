@@ -272,8 +272,24 @@ export const memberBranches = pgTable('member_branches', {
   uniqueIndex('uq_member_branches').on(table.memberId, table.otherBranchId),
 ]);
 
+export const contractTemplates = pgTable('contract_templates', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  name: varchar('name', { length: 100 }).notNull(),
+  planType: varchar('plan_type', { length: 20 }).notNull().$type<typeof PLAN_TYPE[number]>(),
+  version: integer('version').notNull(),
+  body: text('body').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+}, table => [
+  uniqueIndex('uq_contract_templates_active').on(table.tenantId, table.planType).where(sql`is_active`),
+  uniqueIndex('uq_contract_templates_version').on(table.tenantId, table.planType, table.version),
+]);
+
 export const contracts = pgTable('contracts', {
   id: uuid('id').primaryKey().defaultRandom(),
+  templateId: uuid('template_id').references(() => contractTemplates.id),
   contractNo: varchar('contract_no', { length: 30 }).notNull().unique(),
   memberId: uuid('member_id').notNull().references(() => members.id),
   planId: uuid('plan_id').notNull().references(() => membershipPlans.id),
@@ -281,6 +297,7 @@ export const contracts = pgTable('contracts', {
   salesPersonId: uuid('sales_person_id').references(() => employees.id),
   status: varchar('status', { length: 20 }).notNull().default('published').$type<typeof CONTRACT_STATUS[number]>(),
   signDate: date('sign_date'),
+  reviewDeliveredOn: date('review_delivered_on'),
   startDate: date('start_date').notNull(),
   originalEndDate: date('original_end_date').notNull(),
   endDate: date('end_date').notNull(),
@@ -289,6 +306,9 @@ export const contracts = pgTable('contracts', {
   totalAmount: decimal('total_amount', { precision: 12, scale: 2 }).notNull(),
   paidAmount: decimal('paid_amount', { precision: 12, scale: 2 }).notNull().default('0'),
   paymentStatus: varchar('payment_status', { length: 20 }).notNull().default('UNPAID').$type<typeof PAYMENT_STATUS[number]>(),
+  guardianName: varchar('guardian_name', { length: 100 }),
+  guardianPhone: varchar('guardian_phone', { length: 50 }),
+  guardianSignature: uuid('guardian_signature'), // files.id
   digitalSignature: uuid('digital_signature'), // files.id of the member's signature PNG
   contractPdf: uuid('contract_pdf'),
   // Set on the recipient's contract created by POST /api/contracts/:id/transfer
@@ -300,6 +320,7 @@ export const contracts = pgTable('contracts', {
   updatedAt: timestamp('updated_at', { withTimezone: true }),
   tenantId: uuid('tenant_id').notNull(),
 }, (table) => [
+  check('contracts_guardian_complete', sql`num_nonnulls(guardian_name, guardian_phone, guardian_signature) IN (0, 3)`),
   check('contracts_sold_counts_valid', sql`${table.soldCounts} >= 0 AND ${table.remainingCounts} <= ${table.soldCounts}`),
   index('idx_contracts_contractno_trgm').using('gin', table.contractNo.op('gin_trgm_ops')),
   index('idx_contracts_status_end').on(table.status, table.endDate),

@@ -46,7 +46,7 @@ export async function releaseDraftCoupon(tx: DbTransaction, contractId: string, 
     where used.resource_type='coupon_usages' and used.resource_id=${released.id} and used.action='create'
       and priced.resource_type='contracts' and priced.resource_id=${contractId} and priced.old_values ? 'total_amount' limit 1`);
   if (!discounted) return;
-  await tx.update(contracts).set({ totalAmount: sql`${contracts.totalAmount} + ${released.discountAmount}::numeric` })
+  await tx.update(contracts).set({ totalAmount: sql`${contracts.totalAmount} + ${released.discountAmount}::numeric`, reviewDeliveredOn: null })
     .where(eq(contracts.id, contractId));
   await recalculateContractPayment(tx, contractId, tenantId); // a full discount had marked it PAID
 }

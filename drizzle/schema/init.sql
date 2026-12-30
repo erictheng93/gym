@@ -303,8 +303,21 @@ CREATE TABLE "contract_logs" (
 	"tenant_id" uuid
 );
 
+CREATE TABLE "contract_templates" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"tenant_id" uuid NOT NULL,
+	"name" varchar(100) NOT NULL,
+	"plan_type" varchar(20) NOT NULL,
+	"version" integer NOT NULL,
+	"body" text NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_by" uuid
+);
+
 CREATE TABLE "contracts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"template_id" uuid,
 	"contract_no" varchar(30) NOT NULL,
 	"member_id" uuid NOT NULL,
 	"plan_id" uuid NOT NULL,
@@ -312,6 +325,7 @@ CREATE TABLE "contracts" (
 	"sales_person_id" uuid,
 	"status" varchar(20) DEFAULT 'published' NOT NULL,
 	"sign_date" date,
+	"review_delivered_on" date,
 	"start_date" date NOT NULL,
 	"original_end_date" date NOT NULL,
 	"end_date" date NOT NULL,
@@ -320,6 +334,9 @@ CREATE TABLE "contracts" (
 	"total_amount" numeric(12, 2) NOT NULL,
 	"paid_amount" numeric(12, 2) DEFAULT '0' NOT NULL,
 	"payment_status" varchar(20) DEFAULT 'UNPAID' NOT NULL,
+	"guardian_name" varchar(100),
+	"guardian_phone" varchar(50),
+	"guardian_signature" uuid,
 	"digital_signature" uuid,
 	"contract_pdf" uuid,
 	"transferred_from_contract_id" uuid,
@@ -330,6 +347,7 @@ CREATE TABLE "contracts" (
 	"updated_at" timestamp with time zone,
 	"tenant_id" uuid NOT NULL,
 	CONSTRAINT "contracts_contract_no_unique" UNIQUE("contract_no"),
+	CONSTRAINT "contracts_guardian_complete" CHECK (num_nonnulls(guardian_name, guardian_phone, guardian_signature) IN (0, 3)),
 	CONSTRAINT "contracts_sold_counts_valid" CHECK ("contracts"."sold_counts" >= 0 AND "contracts"."remaining_counts" <= "contracts"."sold_counts")
 );
 
@@ -1191,6 +1209,9 @@ ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_branch_id_branches_id_
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_original_member_id_members_id_fk" FOREIGN KEY ("original_member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_target_member_id_members_id_fk" FOREIGN KEY ("target_member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "contract_templates" ADD CONSTRAINT "contract_templates_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "contract_templates" ADD CONSTRAINT "contract_templates_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "contracts" ADD CONSTRAINT "contracts_template_id_contract_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."contract_templates"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contracts" ADD CONSTRAINT "contracts_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contracts" ADD CONSTRAINT "contracts_plan_id_membership_plans_id_fk" FOREIGN KEY ("plan_id") REFERENCES "public"."membership_plans"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contracts" ADD CONSTRAINT "contracts_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
@@ -1360,6 +1381,8 @@ CREATE INDEX "idx_coach_notes_member" ON "coach_notes" USING btree ("member_id")
 CREATE INDEX "idx_coach_notes_type" ON "coach_notes" USING btree ("note_type");
 CREATE UNIQUE INDEX "uq_coach_time_off_date" ON "coach_time_off" USING btree ("coach_id","off_date");
 CREATE INDEX "idx_contract_logs_contract" ON "contract_logs" USING btree ("contract_id");
+CREATE UNIQUE INDEX "uq_contract_templates_active" ON "contract_templates" USING btree ("tenant_id","plan_type") WHERE is_active;
+CREATE UNIQUE INDEX "uq_contract_templates_version" ON "contract_templates" USING btree ("tenant_id","plan_type","version");
 CREATE INDEX "idx_contracts_contractno_trgm" ON "contracts" USING gin ("contract_no" gin_trgm_ops);
 CREATE INDEX "idx_contracts_status_end" ON "contracts" USING btree ("status","end_date");
 CREATE INDEX "idx_contracts_member_status_end" ON "contracts" USING btree ("member_id","status","end_date");

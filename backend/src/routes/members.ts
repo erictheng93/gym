@@ -20,6 +20,7 @@ import { eq, ne, and, or, ilike, sql, desc, asc, inArray, isNull, isNotNull } fr
 import { isCoachJobTitle } from '../services/coach-jwt.js';
 import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
+import { CONTRACT_RETURNING } from '../services/contract-resume.js';
 import { validSalesPerson } from './contracts.js';
 import { EXPORT_ROW_LIMIT, exportIds, generateExcel, generateCsv, membersColumns, translateStatus, translateGender } from '../services/export.js';
 
@@ -113,7 +114,7 @@ const MEMBER_BRANCH_SELECT = {
 };
 
 const MEMBER_CONTRACT_WITH_PLAN_SELECT = {
-  contract: contracts,
+  contract: CONTRACT_RETURNING,
   plan: {
     id: membershipPlans.id,
     name: membershipPlans.name,

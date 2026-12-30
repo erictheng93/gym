@@ -15,6 +15,12 @@ async function sidebar(role: string) {
   await flushPromises()
   return w
 }
+it('shows contract templates to administrators and managers only', async () => {
+  expect((await sidebar('admin')).text()).toContain('合約範本')
+  expect((await sidebar('manager')).text()).toContain('合約範本')
+  expect((await sidebar('staff')).text()).not.toContain('合約範本')
+})
+
 it('shows the audit log entry to managers but not to front-desk staff', async () => {
   expect((await sidebar('manager')).text()).toContain('操作紀錄')
   const staff = await sidebar('staff')

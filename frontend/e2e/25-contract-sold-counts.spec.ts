@@ -33,10 +33,8 @@ test('editing a plan preserves the sold lessons and end date on an existing cont
   const end = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'long', timeZone: 'Asia/Taipei' }).format(new Date(addDays(start, 40)))
   await page.locator('input[type="date"]').fill(start)
   await expect(page.getByText(`40 天，至 ${end}`)).toBeVisible()
-  const next = page.getByRole('button', { name: '下一步' })
-  await next.click()
-  await next.click()
-  await page.getByRole('button', { name: '先存草稿' }).click()
+  await page.getByRole('button', { name: '下一步' }).click()
+  await page.getByRole('button', { name: '建立合約' }).click()
   await expect(page).toHaveURL(/\/contracts\/[\da-f-]{36}$/)
   const contractPath = new URL(page.url()).pathname
   const checkContract = async () => {

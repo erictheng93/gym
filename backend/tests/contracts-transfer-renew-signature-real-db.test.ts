@@ -9,7 +9,7 @@ import { fileService } from '../src/services/files.js';
 import { addDays, addMonths, localToday } from '../src/utils/report-dates.js';
 import { closeBrowser, generateContractHtml } from '../src/services/pdf.js';
 import {
-  createTestFixtures,
+  createTestFixtures, signatureBody,
   cleanupTestFixtures,
   getAuthToken,
   authRequest,
@@ -740,7 +740,8 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
 
   // ---------------------------------------------------------------------------
   describe('POST /api/contracts/:id/signature (decision 5)', () => {
-    const sign = (id: string, image = PNG_DATA_URL, token = staffToken) => post(`/api/contracts/${id}/signature`, { image, representativeImage: PNG_DATA_URL }, token);
+    const sign = async (id: string, image = PNG_DATA_URL, token = staffToken) =>
+      post(`/api/contracts/${id}/signature`, await signatureBody(id, token, { image }), token);
 
     it('stores the PNG in tenant-scoped storage, points digital_signature at it, and unlocks activation', async () => {
       const id = await createContract({ status: 'DRAFT' });
@@ -790,16 +791,11 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       expect(r2.objects.has(file!.storageKey)).toBe(true);
     });
 
-    it('requires both signatures, and preserves a legacy member signature when the representative countersigns', async () => {
+    it('requires both signatures', async () => {
       const id = await createContract({ status: 'DRAFT' });
-      expect((await post(`/api/contracts/${id}/signature`, { image: PNG_DATA_URL }, staffToken)).status).toBe(400);
-      const saved = await fileService.upload({ name: 'legacy.png', type: 'image/png', size: Buffer.from(PNG_BASE64, 'base64').length,
-        data: new Uint8Array(Buffer.from(PNG_BASE64, 'base64')).buffer }, { folder: 'contract-signatures', tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID });
-      await db.update(contracts).set({ status: 'ACTIVE', digitalSignature: saved!.id }).where(eq(contracts.id, id));
-      expect((await memberAuthRequest(`/api/member/contracts/${id}/pdf`)).status).toBe(404);
-      expect((await sign(id)).status).toBe(400);
-      expect((await post(`/api/contracts/${id}/signature`, { representativeImage: PNG_DATA_URL }, staffToken)).status).toBe(200);
-      expect(await getContract(id)).toMatchObject({ digitalSignature: saved!.id, contractPdf: expect.any(String) });
+      const path = `/api/contracts/${id}/signature`;
+      expect((await post(path, await signatureBody(id, staffToken, { representativeImage: undefined }), staffToken)).status).toBe(400);
+      expect((await post(path, await signatureBody(id, staffToken, { image: undefined }), staffToken)).status).toBe(400);
     });
 
     it('lets a DRAFT be re-signed', async () => {

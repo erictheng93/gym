@@ -251,24 +251,41 @@ it('keeps the money of a contract that has been transferred', async () => {
   expect(await one(id)).toMatchObject({ status: 'ACTIVE', paidAmount: '0.00' });
 });
 
+it('does not allow audit reversal to remove a delivery', async () => {
+  const id = await contract(await person(), { status: 'DRAFT' });
+  const { op } = await act('POST', `/api/contracts/${id}/review-delivery`);
+  await refuses(op, '交付日期是簽約依據，不可還原；需要更正時請重新交付', 400);
+  expect((await one(id)).reviewDeliveredOn).toBe(today);
+});
+
 it('takes a coupon off an unsigned draft again, and never off a signed one', async () => {
   const owner = await person();
   const id = await contract(owner, { status: 'DRAFT' });
   const [coupon] = await db.insert(coupons).values({ tenantId: TEST_TENANT_ID, code: 'RV' + id.slice(0, 8).toUpperCase(), name: '還原券', discountType: 'FIXED',
     discountValue: '500', validFrom: today, validUntil: today }).returning();
   try {
+    const deliver = () => act('POST', `/api/contracts/${id}/review-delivery`);
+    await deliver();
     const { op } = await act('POST', `/api/coupons/${coupon!.id}/use`, { memberId: owner, contractId: id });
     expect((await one(id)).totalAmount).toBe('2500.00');
+    expect((await one(id)).reviewDeliveredOn).toBeNull();
+    const sign = await authRequest(`/api/contracts/${id}/signature`, { method: 'POST', token, body: '{}' });
+    expect(sign.status).toBe(400);
+    expect((await sign.json()).error).toBe('請先交付合約給會員審閱');
+    await deliver();
     await db.update(contracts).set({ contractPdf: randomUUID() }).where(eq(contracts.id, id));
     await refuses(op, '已簽名');
     await db.update(contracts).set({ contractPdf: null }).where(eq(contracts.id, id));
     expect(await reverts(op)).toContain('NT$ 3,000');
+    expect((await one(id)).reviewDeliveredOn).toBeNull();
     expect((await one(id)).totalAmount).toBe('3000.00');
     expect(await db.select().from(couponUsages).where(eq(couponUsages.contractId, id))).toEqual([]);
 
     await act('POST', `/api/coupons/${coupon!.id}/use`, { memberId: owner, contractId: id });
+    await deliver();
     const cancelled = await act('POST', `/api/contracts/${id}/cancel`);
     expect(await reverts(cancelled.op)).toContain('優惠券已退回');
+    expect((await one(id)).reviewDeliveredOn).toBeNull();
     expect(await one(id)).toMatchObject({ status: 'DRAFT', totalAmount: '3000.00' });
 
     // A full discount reads PAID; the restored full price must not.

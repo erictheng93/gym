@@ -70,7 +70,7 @@ export async function staffMayAccess(user: User | null, method: string, path: st
   if (user.role === 'staff' && ownSetting) return policy?.[id === 'support' ? 'support' : 'settings']?.update === true;
   const configured = rules?.[action];
   const issuingContract = method === 'POST' && resource === 'contracts'
-    && (operation === 'signature' || operation === 'activate' || redeeming) && rules?.create === true;
+    && (operation === 'signature' || operation === 'review-delivery' || operation === 'activate' || redeeming) && rules?.create === true;
   // Unlinked accounts can read an empty branch directory during onboarding.
   const directory = !user.employeeId && read && ['branches', 'employees', 'job-titles'].includes(resource);
   if (configured !== true && !issuingContract && !directory) return false;

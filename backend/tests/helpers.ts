@@ -1,10 +1,11 @@
-import { db, users, employees, branches, tenants, members, contracts, membershipPlans, sessions, jobTitles, checkIns, classes, classSessions, bookings, classReviews, notifications, contractLogs, coachMemberAssignments, teachingMaterials, lessonPlans, coachNotes } from '../src/db/index.js';
+import { db, users, employees, branches, tenants, members, contracts, contractTemplates, membershipPlans, sessions, jobTitles, checkIns, classes, classSessions, bookings, classReviews, notifications, contractLogs, coachMemberAssignments, teachingMaterials, lessonPlans, coachNotes } from '../src/db/index.js';
 import { hash } from '@node-rs/argon2';
-import { eq, and, or } from 'drizzle-orm';
+import { eq, and, or, isNull } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
-import { localToday } from '../src/utils/report-dates.js';
+import { REVIEW_DAYS } from '../src/services/contract-review.js';
+import { addDays, localToday } from '../src/utils/report-dates.js';
 
 // Test tenant and branch IDs
 export const TEST_TENANT_ID = '00000000-0000-4000-8000-000000000001';
@@ -164,6 +165,7 @@ export async function createTestFixtures() {
   await db.insert(members).values({
     id: TEST_MEMBER_ID,
     fullName: 'Test Member',
+    birthday: '1990-01-01',
     phone: '0912345678',
     email: 'member@test.test',
     memberCode: 'M000001',
@@ -172,6 +174,11 @@ export async function createTestFixtures() {
     joinDate: todayStr,
     tenantId: TEST_TENANT_ID,
   }).onConflictDoNothing();
+
+  await db.insert(contractTemplates).values((['TIME_BASED', 'COUNT_BASED'] as const).map(planType => ({
+    tenantId: TEST_TENANT_ID, name: '測試範本', planType, version: 1,
+    body: '虛構條款：{{會員姓名}} {{方案名稱}} {{總金額}} {{簽約日}}',
+  }))).onConflictDoNothing();
 
   // Create test contract (with all required fields)
   const endDate = new Date(today);
@@ -347,6 +354,7 @@ export async function cleanupTestFixtures() {
   ));
   // Delete all contracts for the test tenant (including ones created during tests)
   await db.delete(contracts).where(eq(contracts.tenantId, TEST_TENANT_ID));
+  await db.delete(contractTemplates).where(eq(contractTemplates.tenantId, TEST_TENANT_ID));
   // Delete all members for the test tenant
   await db.delete(members).where(eq(members.tenantId, TEST_TENANT_ID));
   // Delete all membership plans for the test tenant
@@ -364,6 +372,7 @@ export async function cleanupTestFixtures() {
   await db.delete(tenants).where(eq(tenants.id, TEST_TENANT_ID));
   // Clean up Tenant B (cross-tenant isolation fixtures)
   await db.delete(contracts).where(eq(contracts.tenantId, TEST_TENANT_B_ID));
+  await db.delete(contractTemplates).where(eq(contractTemplates.tenantId, TEST_TENANT_B_ID));
   await db.delete(members).where(eq(members.tenantId, TEST_TENANT_B_ID));
   await db.delete(membershipPlans).where(eq(membershipPlans.tenantId, TEST_TENANT_B_ID));
   await db.delete(employees).where(eq(employees.tenantId, TEST_TENANT_B_ID));
@@ -438,6 +447,16 @@ export function createAuthClient(token: string) {
     }),
     delete: (path: string) => authRequest(path, { method: 'DELETE', token }),
   };
+}
+
+export const SIGNATURE_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+export async function signatureBody(contractId: string, token: string, overrides: object = {}) {
+  await db.update(contracts).set({ reviewDeliveredOn: addDays(localToday(), -(REVIEW_DAYS + 1)) })
+    .where(and(eq(contracts.id, contractId), isNull(contracts.reviewDeliveredOn)));
+  const response = await authRequest('/api/contracts/' + contractId + '/terms', { token });
+  const { data } = await response.json();
+  return { image: SIGNATURE_PNG, representativeImage: SIGNATURE_PNG, termsAccepted: true, termsDigest: data?.terms?.digest, ...overrides };
 }
 
 /**

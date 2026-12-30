@@ -134,9 +134,10 @@ export const contractFlows: RevertFlows = {
     if (!usage || total === undefined) blocked('這筆優惠券紀錄沒有折抵合約金額，無法還原');
     const contract = await lock(ctx, usage.after.contract_id as string);
     if (contract.status !== 'DRAFT' || contract.digitalSignature || contract.contractPdf) blocked('合約已簽名或已啟用，金額不可再變更');
-    await assertUnchanged(ctx, 'contracts');
+    // A later delivery is invalidated by restoring the original price.
+    await assertUnchanged(ctx, 'contracts', ['review_delivered_on']);
     await ctx.tx.delete(couponUsages).where(eq(couponUsages.id, usage.id));
-    await ctx.tx.update(contracts).set({ totalAmount: String(total), updatedAt: new Date() }).where(eq(contracts.id, contract.id));
+    await ctx.tx.update(contracts).set({ totalAmount: String(total), reviewDeliveredOn: null, updatedAt: new Date() }).where(eq(contracts.id, contract.id));
     await recalculateContractPayment(ctx.tx, contract.id, ctx.tenantId);
     return { effects: [`合約 ${contract.contractNo} 的金額改回 ${money(total)}`, '優惠券的使用次數退回'] };
   } },
@@ -253,6 +254,7 @@ export const contractFlows: RevertFlows = {
       ...effects, ...await lostBookings(ctx, original.id)] };
   } },
 
+  'POST /api/contracts/:id/review-delivery': { deny: '交付日期是簽約依據，不可還原；需要更正時請重新交付' },
   'POST /api/contracts/:id/signature': { deny: '簽署文件是法律憑證，不可還原；需要更正時請重新簽署' },
   'POST /api/contract-logs': { async run(ctx) {
     await restoreRows(ctx.tx, ctx.changes);

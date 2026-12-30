@@ -86,6 +86,15 @@ describe('SignaturePad', () => {
     expect(wrapper.find('.clear-btn').attributes('disabled')).toBeUndefined()
   })
 
+  it('does not turn a tap without ink into a signature', async () => {
+    const wrapper = mount(SignaturePad)
+    const canvas = wrapper.get('canvas')
+    await canvas.trigger('touchstart', { touches: [{ clientX: 30, clientY: 40 }] })
+    await canvas.trigger('touchend')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.find('.placeholder').exists()).toBe(true)
+  })
+
   it('supports touch input', async () => {
     const wrapper = mount(SignaturePad)
     const canvas = wrapper.find('canvas')
@@ -107,9 +116,10 @@ describe('SignaturePad', () => {
     expect(ctx.stroke).not.toHaveBeenCalled()
 
     await canvas.trigger('mousedown', { clientX: 50, clientY: 50 })
+    await canvas.trigger('mousemove', { clientX: 60, clientY: 55 })
     await canvas.trigger('mouseleave')
     await canvas.trigger('mousemove', { clientX: 80, clientY: 80 })
-    expect(ctx.stroke).not.toHaveBeenCalled()
+    expect(ctx.stroke).toHaveBeenCalledTimes(1)
     expect(wrapper.emitted('update:modelValue')).toEqual([[SIGNATURE]])
   })
 
@@ -117,6 +127,7 @@ describe('SignaturePad', () => {
     const wrapper = mount(SignaturePad)
     const canvas = wrapper.find('canvas')
     await canvas.trigger('mousedown', { clientX: 50, clientY: 50 })
+    await canvas.trigger('mousemove', { clientX: 60, clientY: 55 })
     await canvas.trigger('mouseup')
 
     await wrapper.find('.clear-btn').trigger('click')

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
-import { computed, defineComponent, h, onMounted, watch, reactive } from 'vue'
+import { computed, onMounted, watch, reactive } from 'vue'
 import { toLocalDateString } from '@gym-nexus/shared/utils'
 import ContractDetailPage from './[contractId].vue'
 import { normalizeContractDetail, type ApiContractDetail } from '~/composables/useContracts'
@@ -40,7 +40,7 @@ const contractsApi = {
   cancelContract: vi.fn(),
   transferContract: vi.fn(),
   renewContract: vi.fn(),
-  signContract: vi.fn()
+  deliverContractForReview: vi.fn()
 }
 vi.stubGlobal('useContracts', () => contractsApi)
 const couponsApi = { validateCoupon: vi.fn(), redeemCoupon: vi.fn() }
@@ -50,15 +50,6 @@ const authUser = ref<{ role: string }>({ role: 'manager' })
 vi.stubGlobal('useAuth', () => ({ user: authUser }))
 const mockSearchMembers = vi.fn()
 vi.stubGlobal('useMembers', () => ({ searchMembers: mockSearchMembers }))
-
-const SIGNATURE = 'data:image/png;base64,signed'
-// The page lazy-loads SignaturePad; the stub only has to forward v-model.
-const SignaturePadStub = defineComponent({
-  name: 'SignaturePadStub',
-  props: { modelValue: { type: String, default: '' } },
-  emits: ['update:modelValue'],
-  setup: () => () => h('div', { class: 'signature-pad-stub' })
-})
 
 const paymentsState = ref<unknown[]>([])
 const mockFetchPayments = vi.fn()
@@ -73,11 +64,14 @@ const wire = (overrides: {
   status?: string; allowPause?: boolean; allowTransfer?: boolean; paidAmount?: string
   digitalSignature?: string | null; signatureUrl?: string | null; requireContractSignature?: boolean
   renewalStartDate?: string | null
+  startDate?: string
+  review?: ApiContractDetail['review']
   coupon?: ApiContractDetail['coupon']
 } = {}): ApiContractDetail => ({
   requireContractSignature: overrides.requireContractSignature,
   renewalStartDate: overrides.renewalStartDate !== undefined ? overrides.renewalStartDate : dateFromToday(31),
   coupon: overrides.coupon,
+  review: overrides.review,
   contract: {
     id: CONTRACT_ID,
     contractNo: 'C2026000001',
@@ -87,7 +81,7 @@ const wire = (overrides: {
     salesPersonId: null,
     status: (overrides.status ?? 'ACTIVE') as ApiContractDetail['contract']['status'],
     signDate: dateFromToday(-335),
-    startDate: dateFromToday(-335),
+    startDate: overrides.startDate ?? dateFromToday(-335),
     originalEndDate: endDate,
     endDate,
     remainingCounts: null,
@@ -131,7 +125,7 @@ const loadAs = (overrides: Parameters<typeof wire>[0] = {}) =>
 
 async function mountPage() {
   const wrapper = mount(ContractDetailPage, {
-    global: { stubs: { NuxtLink: { template: '<a><slot /></a>' }, teleport: true, LazySignaturePad: SignaturePadStub } }
+    global: { stubs: { NuxtLink: { template: '<a><slot /></a>' }, teleport: true, ContractSignDialog: { props: ['memberId', 'contractId'], emits: ['signed'], template: '<button class="sign-stub" @click="$emit(\'signed\')">簽署</button>' } } }
   })
   await flushPromises()
   return wrapper
@@ -315,27 +309,82 @@ describe('contracts/[contractId].vue', () => {
     expect(contractsApi.renewContract).not.toHaveBeenCalled()
   })
 
-  it('blocks activation of an unsigned DRAFT and stores the signature from the sign modal', async () => {
-    loadAs({ status: 'DRAFT' })
-    contractsApi.signContract.mockResolvedValue({ id: CONTRACT_ID, digitalSignature: 'file-1' })
-    const wrapper = await mountPage()
+  const pending = { deliveredOn: null, signableOn: dateFromToday(4) }
+  const ready = { deliveredOn: dateFromToday(-4), signableOn: dateFromToday(0) }
 
-    expect(headerButton(wrapper, PAGES.CONTRACTS.ACTIVATE_CONTRACT)!.attributes('disabled')).toBeDefined()
-    expect(wrapper.find('[data-testid="signature-card"]').text()).toContain(PAGES.CONTRACTS.SIGN_REQUIRED_TO_ACTIVATE)
-
-    await wrapper.find('.signature-action').trigger('click')
-    const modal = () => modalWith(wrapper, PAGES.CONTRACTS.SIGN_INSTRUCTION)
-    expect(modal().find('[data-testid="save-signature"]').attributes('disabled')).toBeDefined()
-    const [memberPad, representativePad] = wrapper.findAllComponents(SignaturePadStub)
-    memberPad!.vm.$emit('update:modelValue', SIGNATURE)
-    representativePad!.vm.$emit('update:modelValue', `${SIGNATURE}-rep`)
+  it('offers delivery before signing, confirms the shifted start date and reloads after success only', async () => {
+    loadAs({ status: 'DRAFT', review: pending })
+    const w = await mountPage()
+    const deliver = () => w.get('[data-testid=deliver]')
+    expect(deliver().text()).toBe('交付合約供審閱')
+    expect(w.find('.signature-action').exists()).toBe(false)
+    expect(headerButton(w, PAGES.CONTRACTS.ACTIVATE_CONTRACT)!.attributes('disabled')).toBeDefined()
+    expect(w.get('[data-testid=signature-card]').text()).toContain(PAGES.CONTRACTS.SIGN_REQUIRED_TO_ACTIVATE)
+    mockConfirm.mockResolvedValueOnce(false).mockResolvedValue(true)
+    await deliver().trigger('click')
+    expect(mockConfirm.mock.calls[0]![0].message).toContain('起始日會改為 ' + pending.signableOn)
+    expect(contractsApi.deliverContractForReview).not.toHaveBeenCalled()
+    contractsApi.deliverContractForReview.mockResolvedValueOnce(null).mockResolvedValueOnce({})
+    await deliver().trigger('click')
     await flushPromises()
-    await modal().find('[data-testid="save-signature"]').trigger('click')
+    expect(contractsApi.getContract).toHaveBeenCalledTimes(1)
+    expect(toast.success).not.toHaveBeenCalled()
+    await deliver().trigger('click')
     await flushPromises()
+    expect(contractsApi.deliverContractForReview).toHaveBeenCalledWith(CONTRACT_ID)
+    expect(contractsApi.getContract).toHaveBeenCalledTimes(2)
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('下載'))
+  })
 
-    expect(contractsApi.signContract).toHaveBeenCalledWith(CONTRACT_ID, SIGNATURE, `${SIGNATURE}-rep`)
+  it('does not promise a shift for a later draft', async () => {
+    loadAs({ status: 'DRAFT', review: pending, startDate: dateFromToday(10) })
+    mockConfirm.mockResolvedValueOnce(false)
+    await (await mountPage()).get('[data-testid=deliver]').trigger('click')
+    expect(mockConfirm.mock.calls[0]![0].message).not.toContain('順延')
+  })
+
+  it('shows the supplied review dates and disables early signing', async () => {
+    const review = { deliveredOn: dateFromToday(-1), signableOn: dateFromToday(3) }
+    loadAs({ status: 'ACTIVE', review })
+    const w = await mountPage()
+    expect(w.text()).toContain('已於 ' + review.deliveredOn + ' 交付，最早 ' + review.signableOn + ' 可簽名')
+    expect(w.get('.signature-action').attributes('disabled')).toBeDefined()
+    expect(w.text()).toContain('下載審閱用合約')
+    mockConfirm.mockResolvedValueOnce(false)
+    await w.get('[data-testid=deliver]').trigger('click')
+    expect(mockConfirm.mock.calls[0]![0].message).toContain('審閱期會重新計算')
+  })
+
+  it('warns when delivering again would shift the dates of a draft', async () => {
+    const review = { ...ready, signableIfDeliveredToday: dateFromToday(4) }
+    loadAs({ status: 'DRAFT', review, startDate: ready.signableOn })
+    mockConfirm.mockResolvedValueOnce(false)
+    await (await mountPage()).get('[data-testid=deliver]').trigger('click')
+    const message = mockConfirm.mock.calls[0]![0].message
+    expect(message).toContain('審閱期會重新計算')
+    expect(message).toContain('起始日會改為 ' + review.signableIfDeliveredToday)
+    expect(message).toContain('到期日順延相同天數')
+  })
+
+  it('opens the signing dialog when eligible and reloads after signing', async () => {
+    loadAs({ status: 'DRAFT', review: ready })
+    const w = await mountPage()
+    expect(w.get('[data-testid=deliver]').text()).toBe('重新交付')
+    await w.get('.signature-action').trigger('click')
+    await w.get('.sign-stub').trigger('click')
+    await flushPromises()
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.CONTRACT_SIGNED)
-    expect(contractsApi.getContract).toHaveBeenCalledTimes(2) // reloaded
+    expect(contractsApi.getContract).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows guardian details and no delivery controls on a signed draft', async () => {
+    const row = wire({ status: 'DRAFT', digitalSignature: 'file-1', review: ready })
+    Object.assign(row.contract, { guardianName: '林小姐', guardianPhone: '0911111111' })
+    contractsApi.getContract.mockResolvedValue(normalizeContractDetail(row))
+    const w = await mountPage()
+    expect(w.text()).toContain('林小姐')
+    expect(w.text()).toContain('0911111111')
+    expect(w.text()).not.toMatch(/交付|下載審閱用合約/)
   })
 
   it('shows the stored signature image and offers no re-sign on a signed ACTIVE contract', async () => {
@@ -420,12 +469,13 @@ describe('contracts/[contractId].vue', () => {
     const draft = { status: 'DRAFT', paidAmount: '0.00', paymentStatus: 'UNPAID' as const }
 
     it('previews the discount, then redeems it on the draft', async () => {
-      loadAs(draft)
+      loadAs({ ...draft, review: ready })
       couponsApi.validateCoupon.mockResolvedValueOnce({ valid: false, reason: '無效的優惠碼或已過期' })
         .mockResolvedValueOnce({ valid: true, coupon: { id: 'cp-1' }, discountAmount: 3000, finalAmount: 27000 })
       couponsApi.redeemCoupon.mockResolvedValue({ id: 'u-1' })
       const wrapper = await mountPage()
       await headerButton(wrapper, PAGES.CONTRACTS.APPLY_COUPON)!.trigger('click')
+      expect(wrapper.text()).toContain('金額改變後須重新交付')
       const redeem = () => wrapper.get('[data-testid="redeem-coupon"]')
 
       await wrapper.get('#coupon-code').setValue('BAD')

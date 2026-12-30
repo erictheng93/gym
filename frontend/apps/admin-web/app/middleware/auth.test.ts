@@ -83,6 +83,7 @@ describe('auth middleware', () => {
 
       expect(await run('/members')).toBeUndefined()
       expect(mockNavigateTo).not.toHaveBeenCalled()
+      await expect(run('/admin/contract-templates')).rejects.toMatchObject({ statusCode: 403 })
       await expect(run('/payments')).rejects.toMatchObject({ statusCode: 403 })
       await run('/')
       expect(mockNavigateTo.mock.calls).toEqual([['/members']])
