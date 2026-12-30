@@ -608,4 +608,10 @@ onBeforeUnmount(closeQr)
   .blk .badge { align-self: flex-start; }
   .none { flex: 1; height: auto; min-height: 96px; border: 0; } /* plain text: a tile here would be a card inside the day card */
 }
+.cancel-modal-body { display: grid; gap: 16px; }
+.cancel-radios label { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.cancel-preview ul { margin: 8px 0 0; padding-inline-start: 20px; display: grid; gap: 4px; max-height: 192px; overflow-y: auto; }
+.cancel-error { color: var(--color-error); }
+.cancel-reason { display: grid; gap: 6px; }
+.cancel-actions { display: flex; justify-content: flex-end; gap: 12px; }
 </style>

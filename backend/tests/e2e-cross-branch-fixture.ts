@@ -9,6 +9,7 @@ export async function createCrossBranchFixture(seedEmail: string) {
   const key = randomUUID().slice(0, 8);
   const today = localToday();
   const tomorrow = addDays(today, 1);
+  const endDate = addDays(today, 30);
   const dayOfWeek = new Date(tomorrow).getUTCDay();
   const password = randomUUID();
   const passwordHash = await hash(password);
@@ -34,7 +35,6 @@ export async function createCrossBranchFixture(seedEmail: string) {
     await tx.insert(coachMemberAssignments).values({ tenantId, coachId, memberId });
     const [plan] = await tx.insert(membershipPlans).values({ tenantId, branchId, name: '五堂教練課', code: 'P' + key,
       planType: 'COUNT_BASED', classCounts: 5, price: '2500' }).returning();
-    const endDate = addDays(today, 30);
     const [pass] = await tx.insert(contracts).values({ tenantId, branchId, planId: plan.id, memberId, contractNo: 'PT' + key,
       startDate: today, endDate, originalEndDate: endDate, status: 'ACTIVE', totalAmount: '2500', paidAmount: '2500',
       paymentStatus: 'PAID', remainingCounts: 5 }).returning();
@@ -42,7 +42,14 @@ export async function createCrossBranchFixture(seedEmail: string) {
   });
   const { tenantId, branch, coachId, memberId, userId, planId, contractId } = fixture;
   return {
-    coach, member, coachId, memberId, contractId, branch, dayOfWeek, tomorrow,
+    coach, member, coachId, memberId, contractId, branch, dayOfWeek, tomorrow, endDate,
+    bookForPause: async () => {
+      await db.update(membershipPlans).set({ allowPause: true }).where(eq(membershipPlans.id, planId));
+      await db.insert(ptSessions).values([0, 7, 14, 21, 28].map(days => ({
+        tenantId, branchId: branch.id, coachId, memberId, contractId, sessionDate: addDays(tomorrow, days),
+        startTime: '09:00', endTime: '10:00', bookedBy: 'COACH' as const,
+      })));
+    },
     addHours: () => db.insert(coachAvailability).values({ tenantId, coachId, dayOfWeek, teachingBranchId: branch.id, startTime: '09:00', endTime: '10:00' }),
     bookedDates: async () => (await db.select({ date: ptSessions.sessionDate, status: ptSessions.status })
       .from(ptSessions).where(eq(ptSessions.contractId, contractId)))

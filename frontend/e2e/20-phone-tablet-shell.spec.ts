@@ -11,6 +11,22 @@ const noSidewaysScroll = (page: import('@playwright/test').Page) =>
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, colorScheme: 'light' })
 
+  test('PT cancellation is fully visible without scrolling sideways', async ({ page }) => {
+    await login(page)
+    await page.route('**/api/pt-sessions?**', route => route.fulfill({
+      json: { success: true, data: [{
+        id: 'lesson', sessionDate: '2030-02-01', startTime: '09:00', endTime: '10:00', status: 'BOOKED',
+        branchName: '晴川分店', coachName: '林晴教練', memberName: '方小安',
+      }] },
+    }))
+    await goto(page, '/pt')
+    const cancel = page.getByRole('button', { name: '取消預約' })
+    await expect(cancel).toBeInViewport({ ratio: 1 })
+    expect(await page.locator('.table-wrap').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await cancel.click()
+    await expect(page.getByRole('dialog', { name: '取消教練課預約' })).toContainText('方小安')
+  })
+
   test('the sidebar is a drawer and pages keep the full width', async ({ page }) => {
     await login(page)
     const sidebar = page.getByRole('complementary')

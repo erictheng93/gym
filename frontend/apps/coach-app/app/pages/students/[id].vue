@@ -549,4 +549,6 @@ onMounted(loadDetails)
 .sheet-enter-from .sheet, .sheet-leave-to .sheet { transform: translateY(100%); }
 .pt-repeat-group { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
 .pt-repeat-group legend { padding: 0; font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.pt-repeat-radios { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.pt-repeat-radios label { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 0; cursor: pointer; }
 </style>

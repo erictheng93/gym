@@ -1634,6 +1634,8 @@ const openTerminateModal = () => {
 .modal-content {
   width: 100%;
   max-width: 440px;
+  max-height: calc(100dvh - 2 * var(--space-lg));
+  overflow-y: auto;
   padding: var(--space-xl);
   margin: var(--space-lg);
   text-align: center;

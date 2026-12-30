@@ -134,9 +134,11 @@ async function confirmCancel() {
         <tbody>
           <tr v-for="row in rows" :key="row.id">
             <td>{{ row.sessionDate }} {{ row.startTime.slice(0, 5) }}–{{ row.endTime.slice(0, 5) }}</td>
-            <td>{{ row.branchName }}</td><td>{{ row.coachName }}</td><td>{{ row.memberName }}</td>
-            <td>{{ labels[row.status] }}<span v-if="row.attendanceMethod" class="badge method">{{ row.attendanceMethod === 'QR' ? 'QR' : '手動' }}</span><span v-else-if="row.status === 'COMPLETED' || row.status === 'NO_SHOW'" class="badge method">未記錄</span><small v-if="row.cancelReason">（{{ row.cancelReason }}）</small></td>
-            <td v-if="canCancel"><button v-if="row.status === 'BOOKED'" class="btn btn-secondary" @click="openCancelModal(row)">取消預約</button></td>
+            <td data-label="分店">{{ row.branchName }}</td>
+            <td data-label="教練">{{ row.coachName }}</td>
+            <td data-label="會員">{{ row.memberName }}</td>
+            <td class="session-status">{{ labels[row.status] }}<span v-if="row.attendanceMethod" class="badge method">{{ row.attendanceMethod === 'QR' ? 'QR' : '手動' }}</span><span v-else-if="row.status === 'COMPLETED' || row.status === 'NO_SHOW'" class="badge method">未記錄</span><small v-if="row.cancelReason">（{{ row.cancelReason }}）</small></td>
+            <td v-if="canCancel" class="actions"><button v-if="row.status === 'BOOKED'" class="btn btn-secondary" @click="openCancelModal(row)">取消預約</button></td>
           </tr>
         </tbody>
       </table>
@@ -203,6 +205,7 @@ async function confirmCancel() {
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: .75rem 1rem; text-align: start; }
+td { overflow-wrap: anywhere; }
 .method { margin-inline-start: .5rem; }
 .cancel-modal-body { display: grid; gap: 1rem; }
 .cancel-radios { display: grid; gap: .5rem; }
@@ -211,4 +214,18 @@ th, td { padding: .75rem 1rem; text-align: start; }
 .cancel-error { color: var(--color-error, #dc2626); }
 .cancel-reason { display: grid; gap: .375rem; }
 .cancel-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: .5rem; }
+
+@media (max-width: 768px) {
+  table, tbody { display: block; }
+  thead, .actions:empty { display: none; }
+  tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 8px; padding: 16px; }
+  tr + tr { border-top: 1px solid var(--color-divider); }
+  td { padding: 0; }
+  td:first-child { grid-column: 1 / -1; font-weight: 600; }
+  td[data-label]::before { content: attr(data-label); display: block; font-size: var(--fs-caption); color: var(--color-text-secondary); }
+  .session-status { grid-column: 1 / -1; align-self: center; }
+  tr:has(button) .session-status { grid-column: 1; }
+  .actions { grid-column: 2 / -1; text-align: end; }
+  .actions .btn { min-height: 44px; }
+}
 </style>
