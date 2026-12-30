@@ -246,6 +246,47 @@ it('cannot be extended after the deadline, and taking an extension back never mo
   expect((await one(extended)).endDate).toBe(today);
 });
 
+/** Sends a request two days ago, when a contract that ended yesterday was still within its dates. */
+async function twoDaysAgo(path: string, body: object) {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${addDays(today, -2)}T09:00+08:00`) });
+  try {
+    // Its own session: activity on this clock would leave the shared one already expired today.
+    const response = await createAuthClient(await getAuthToken()).post(path, body);
+    expect(response.ok, await response.clone().text()).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+it('is active again when a transfer made before the deadline is undone after it', async () => {
+  await db.update(membershipPlans).set({ allowTransfer: true }).where(eq(membershipPlans.tenantId, tenantId));
+  for (const [values, expected] of [[{}, 'ACTIVE'], [monthly, 'EXPIRED']] as const) {
+    const [taker] = await db.insert(members).values({ tenantId, branchId, memberCode: 'PD' + randomUUID().slice(0, 8), fullName: '虛構受讓人',
+      phone: '09' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0'), joinDate: today, status: 'INACTIVE' }).returning();
+    const id = await pack({ paidAmount: '10000', paymentStatus: 'PAID', ...values });
+    await twoDaysAgo(`/api/contracts/${id}/transfer`, { toMemberId: taker!.id });
+    expect((await one(id)).status).toBe('TRANSFERRED');
+    const undone = await undoLast(id);
+    expect(undone.status, await undone.clone().text()).toBe(200);
+    expect(await one(id)).toMatchObject({ status: expected, endDate: yesterday });
+  }
+});
+
+it('takes back an extension after the original deadline has passed, unlike for a membership', async () => {
+  const [id, membership] = [await pack(), await pack(monthly)];
+  for (const contractId of [id, membership]) {
+    await twoDaysAgo(`/api/contracts/${contractId}/extend`, { days: 7 });
+    expect((await one(contractId)).endDate).toBe(addDays(yesterday, 7));
+  }
+  const undone = await undoLast(id);
+  expect(undone.status, await undone.clone().text()).toBe(200);
+  expect(await one(id)).toMatchObject({ status: 'ACTIVE', remainingCounts: 3, endDate: yesterday });
+  const refused = await undoLast(membership);
+  expect(refused.status).toBe(409);
+  expect((await refused.json()).error).toContain('已早於今天');
+  expect((await one(membership)).endDate).toBe(addDays(yesterday, 7));
+});
+
 it('reminds about the refund deadline of a pack, not about losing the lessons', async () => {
   const expiryMail = vi.spyOn(emailService, 'sendContractExpiry').mockResolvedValue(true);
   const mail = vi.spyOn(emailService, 'send').mockResolvedValue(true);
