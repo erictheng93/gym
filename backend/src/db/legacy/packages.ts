@@ -11,13 +11,14 @@ import { groupSizeOf, MEMBERSHIP_MONTHS, normalize } from './wording.js';
 
 type OldPackage = { id: string; totalPrice: number; totalSessions: number; remainingSessions: number; singleSessionValue: number; packageType: string; status: string;
   purchaseDate: string; customerId: string; courseDictionaryId: string | null; isLegacy: boolean; salesCoachId: string | null };
+type OldCourse = { id: string; name: string; type: string; defaultPrice: number | null; defaultCoachCut: number | null; isActive: boolean; createdAt: string; updatedAt: string };
 // The password and ID number are deliberately not read.
 type OldMembership = { id: string; type: string; startDate: string; endDate: string; price: number; paymentMethod: string | null; notes: string | null; status: string; customerId: string | null;
   createdAt: string; updatedAt: string; memberName: string; memberPhone: string | null; dateOfBirth: string | null; emergencyContact: string | null; emergencyPhone: string | null; address: string | null;
   branchId: string | null; email: string | null };
 
 type Member = { id: string; code: string; branchId: string; isNew: boolean };
-type Plan = Pick<typeof membershipPlans.$inferInsert, 'name' | 'planType' | 'groupSize' | 'durationMonths' | 'includesGroupClasses'> & { code: string };
+type Plan = Pick<typeof membershipPlans.$inferInsert, 'name' | 'planType' | 'groupSize' | 'durationMonths' | 'includesGroupClasses' | 'allowPause' | 'allowTransfer'> & { code: string };
 /** A row that becomes a contract; plan and number follow once all of them are known. */
 type Sale = { table: string; key: string; data: Record<string, unknown>; plan: Plan;
   values: Omit<typeof contracts.$inferInsert, 'id' | 'tenantId' | 'contractNo' | 'planId' | 'paymentStatus'> };
@@ -48,7 +49,8 @@ async function readPackages(ctx: ImportContext, memberOf: Map<string, Member>) {
   const { source, refuse, note } = ctx;
   const rows = (await source.rows<OldPackage>('Package', ['id', 'totalPrice', 'totalSessions', 'remainingSessions', 'singleSessionValue', 'packageType', 'status', 'purchaseDate', 'customerId',
     'courseDictionaryId', 'isLegacy', 'salesCoachId'])).sort((a, b) => a.purchaseDate.localeCompare(b.purchaseDate));
-  const dictionary = await source.rows<{ id: string; name: string; type: string }>('CourseDictionary', ['id', 'name', 'type']);
+  const dictionary = await source.rows<OldCourse>('CourseDictionary', ['id', 'name', 'type', 'defaultPrice', 'defaultCoachCut', 'isActive', 'createdAt', 'updatedAt']);
+  for (const { id, ...data } of dictionary) ctx.record({ table: 'CourseDictionary', key: id, data, disposition: 'ARCHIVED' });
   const personal = new Set(dictionary.filter(course => course.type === 'PERSONAL').map(course => normalize(course.name)));
   const names = new Map(dictionary.map(course => [course.id, course.name]));
   const categoryOf = (row: OldPackage) => normalize(names.get(row.courseDictionaryId ?? '') ?? row.packageType);
@@ -98,7 +100,8 @@ async function readPackages(ctx: ImportContext, memberOf: Map<string, Member>) {
     const salesPersonId = data.salesCoachId && ctx.target('User', data.salesCoachId);
     if (data.salesCoachId && !salesPersonId) noSeller.push(key);
     sales.push({ table: 'Package', key: id, data,
-      plan: { code: 'OLD-P' + String(categories.indexOf(category) + 1).padStart(2, '0'), name: `舊制 ${category}`.slice(0, 100), planType: 'COUNT_BASED', groupSize },
+      // The signed old contracts allow both.
+      plan: { code: 'OLD-P' + String(categories.indexOf(category) + 1).padStart(2, '0'), name: `舊制 ${category}`.slice(0, 100), planType: 'COUNT_BASED', groupSize, allowPause: true, allowTransfer: true },
       values: { memberId: member.id, branchId: member.branchId, salesPersonId: salesPersonId || null, status, signDate: startDate, startDate, originalEndDate,
         endDate: active ? activeEndDate(originalEndDate, ctx.cutover) : originalEndDate, soldCounts: sold, remainingCounts: active ? remaining : 0, totalAmount,
         createdAt: utc(data.purchaseDate) } });
@@ -214,7 +217,7 @@ async function run(ctx: ImportContext) {
 }
 
 export const packages: Importer = {
-  tables: ['Package', 'Membership', 'Contract'],
+  tables: ['CourseDictionary', 'Package', 'Membership', 'Contract'],
   targets: ['membership_plans', 'contracts', 'legacy_contract_documents', 'members'],
   run,
 };

@@ -4,22 +4,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { branches, contracts, db, jobTitles, legacyRecords, members, membershipPlans, tenants } from '../src/db/index.js';
+import { branches, contracts, db, jobTitles, legacyRecords, members, membershipPlans, payments, tenants } from '../src/db/index.js';
 import { IMPORTERS, importLegacy } from '../src/db/legacy/run.js';
-import type { Importer } from '../src/db/legacy/types.js';
+import type { ImportContext, Importer } from '../src/db/legacy/types.js';
 import { groupSizeOf } from '../src/db/legacy/wording.js';
+import { addDays, localToday } from '../src/utils/report-dates.js';
 import { authRequest, cleanupTestFixtures, createTestFixtures, getAuthToken, TEST_BRANCH_ID, TEST_MEMBER_ID, TEST_TENANT_ID as tenantId } from './helpers.js';
 import { createLegacySource, fillSheet, sheetRows, type LegacySourceFixture } from './legacy-source-fixture.js';
 
 const UNDECIDED = '有效套票的到期日規則未定';
 const OTHER_TENANT = randomUUID();
 let source: LegacySourceFixture, reviewDir: string, seen: Awaited<ReturnType<typeof snapshot>>;
+const clean = async () => { await db.delete(payments).where(eq(payments.tenantId, tenantId)); await cleanupTestFixtures(); };
 beforeAll(async () => {
   source = await createLegacySource();
   await db.insert(tenants).values({ id: OTHER_TENANT, name: '虛構別館', slug: 'other-' + OTHER_TENANT, email: 'other@test.test' });
 });
 beforeEach(async () => {
-  await cleanupTestFixtures();
+  await clean();
   await createTestFixtures();
   await source.clear();
   reviewDir = await mkdtemp(join(tmpdir(), 'legacy-'));
@@ -33,7 +35,7 @@ beforeEach(async () => {
 });
 afterAll(async () => {
   await source.drop();
-  await cleanupTestFixtures();
+  await clean();
   await db.delete(members).where(eq(members.tenantId, OTHER_TENANT));
   await db.delete(branches).where(eq(branches.tenantId, OTHER_TENANT));
   await db.delete(tenants).where(eq(tenants.id, OTHER_TENANT));
@@ -50,11 +52,8 @@ async function snapshot(tx: Pick<typeof db, 'select'>, target: (table: string, k
     plans: [...new Map(rows.map(r => [r.plan.id, r.plan])).values()],
   };
 }
-const probe: Importer = { tables: ['CourseDictionary'], targets: [], async run(ctx) {
-  seen = await snapshot(ctx.tx, ctx.target);
-  for (const { id } of await ctx.source.rows<{ id: string }>('CourseDictionary', ['id'])) ctx.record({ table: 'CourseDictionary', key: id, disposition: 'EXCLUDED', data: {} });
-} };
-const run = (commit = false) => importLegacy({ sourceUrl: source.url, tenantId, sourceSystem: 'old', cutover: '2027-01-01', commit, reviewDir, importers: [...IMPORTERS, probe] });
+const probe: Importer = { tables: [], targets: [], run: async ctx => { seen = await snapshot(ctx.tx, ctx.target); } };
+const run = (commit = false, importers = IMPORTERS) => importLegacy({ sourceUrl: source.url, tenantId, sourceSystem: 'old', cutover: '2027-01-01', commit, reviewDir, importers: [...importers, probe] });
 let nextPhone = 911000100;
 async function customer(id: string, values: Record<string, unknown> = {}, branch = 'b1') {
   await source.insert('Customer', { id, name: '虛構學員' + id, phoneNumber: '0' + nextPhone++, ...values });
@@ -93,7 +92,7 @@ it('turns packages into contracts that keep their own counts, money and dates', 
   // 17:00 UTC is the next day in Taipei; ten sessions last seventy days.
   expect(p1).toMatchObject({ status: 'ACTIVE', soldCounts: 10, remainingCounts: 3, totalAmount: '12000.50', paidAmount: '0.00', paymentStatus: 'UNPAID', signDate: '2026-03-02', startDate: '2026-03-02',
     originalEndDate: '2026-05-11', endDate: '2026-05-11', branchId: s2, createdAt: new Date('2026-03-01T17:00:00Z'),
-    plan: { name: '舊制 重量訓練', planType: 'COUNT_BASED', groupSize: 1, classCounts: null, isActive: false } });
+    plan: { name: '舊制 重量訓練', planType: 'COUNT_BASED', groupSize: 1, classCounts: null, isActive: false, allowPause: true, allowTransfer: true } });
   expect(p1!.salesPersonId).not.toBeNull();
   expect(p2).toMatchObject({ status: 'EXPIRED', contractNo: 'OLD-000001', planId: p1!.planId, salesPersonId: null });
   expect(p3).toMatchObject({ status: 'EXPIRED', totalAmount: '0.00', paymentStatus: 'PAID', plan: { groupSize: 3 } });
@@ -110,6 +109,36 @@ it('turns packages into contracts that keep their own counts, money and dates', 
   await db.update(membershipPlans).set({ classCounts: 20 }).where(eq(membershipPlans.id, planId));
   const shown = await (await authRequest('/api/contracts/' + target, { token: await getAuthToken() })).json();
   expect(shown.data).toMatchObject({ contract: { soldCounts: 10, remainingCounts: 0 }, plan: { classCounts: 20 } });
+});
+
+it('archives every old course type', async () => {
+  await source.sql`update "CourseDictionary" set "defaultPrice" = 1500.5, "defaultCoachCut" = 0.4, "isActive" = false, "createdAt" = '2025-01-02 03:04:05', "updatedAt" = '2025-02-03 04:05:06' where id = 'd1'`;
+  expect(await run(true)).toMatchObject({ committed: true, reasons: [], tables: { CourseDictionary: { source: 3, IMPORTED: 0, ARCHIVED: 3, REVIEW: 0, EXCLUDED: 0 } } });
+  expect(await recordOf('CourseDictionary', 'd1')).toMatchObject({ disposition: 'ARCHIVED', targetTable: null, targetId: null,
+    data: { name: '重量訓練', type: 'PERSONAL', defaultPrice: 1500.5, defaultCoachCut: 0.4, isActive: false, createdAt: '2025-01-02 03:04:05', updatedAt: '2025-02-03 04:05:06' } });
+});
+
+it('lets an imported active package be paused, and transferred once it is paid', async () => {
+  const today = localToday();
+  await customer('c1');
+  await pack('p1', 'c1', { status: 'Active', remainingSessions: 3, purchaseDate: addDays(today, -10) + ' 01:00:00' });
+  // A real commit of an active package, with only the undecided end date rule lifted.
+  const lifted = IMPORTERS.map(importer => ({ ...importer, run: (ctx: ImportContext) => importer.run({ ...ctx, refuse: reason => { if (reason !== UNDECIDED) ctx.refuse(reason); } }) }));
+  expect(await run(true, lifted)).toMatchObject({ committed: true, reasons: [] });
+  const id = (await recordOf('Package', 'p1')).targetId!, memberId = seen.member('c1')!.id, end = addDays(today, 60);
+  const token = await getAuthToken();
+  const post = async (path: string, body: unknown) => {
+    const res = await authRequest(path, { token, method: 'POST', body: JSON.stringify(body) });
+    return { status: res.status, ...await res.json() };
+  };
+  expect(await post(`/api/contracts/${id}/pause`, { startDate: today, endDate: addDays(today, 7) })).toMatchObject({ status: 200, data: { status: 'PAUSED', endDate: addDays(end, 7) } });
+  expect(await post(`/api/contracts/${id}/resume`, {})).toMatchObject({ status: 200, data: { status: 'ACTIVE', endDate: end } });
+
+  const transfer = () => post(`/api/contracts/${id}/transfer`, { toMemberId: TEST_MEMBER_ID });
+  // Old payments are not imported, so the whole price still counts as owed.
+  expect(await transfer()).toMatchObject({ status: 400, error: '合約尚有 NT$ 12,000 未付清，請先收款再轉讓' });
+  expect((await post('/api/payments', { contractId: id, memberId, branchId: TEST_BRANCH_ID, amount: 12000, paymentMethod: 'CASH' })).status).toBe(201);
+  expect(await transfer()).toMatchObject({ status: 201, data: { original: { status: 'TRANSFERRED' }, contract: { memberId: TEST_MEMBER_ID, status: 'ACTIVE', endDate: end, remainingCounts: 3, soldCounts: 3 } } });
 });
 
 it('never guesses a group size and lists small groups in use', async () => {
@@ -156,7 +185,7 @@ it('keeps the dates of a membership whatever its type says', async () => {
   expect(await run(true)).toMatchObject({ committed: true, reasons: [], tables: { Membership: { source: 4, IMPORTED: 3, ARCHIVED: 1 } } });
   const [m1, m2, m3] = ['m1', 'm2', 'm3'].map(key => seen.contract('Membership', key)!);
   expect(m1).toMatchObject({ status: 'ACTIVE', branchId: TEST_BRANCH_ID, startDate: '2026-12-15', originalEndDate: '2027-01-14', endDate: '2027-01-14', soldCounts: null, remainingCounts: null, totalAmount: '1500.00', signDate: null,
-    plan: { planType: 'TIME_BASED', durationMonths: 1, isActive: false } });
+    plan: { planType: 'TIME_BASED', durationMonths: 1, isActive: false, allowPause: false, allowTransfer: false } });
   expect(m2).toMatchObject({ status: 'ACTIVE', endDate: '2027-01-01', plan: { durationMonths: 3 } });
   expect(m2!.branchId).not.toBe(TEST_BRANCH_ID);
   expect(m3).toMatchObject({ status: 'EXPIRED', startDate: '2026-12-31', endDate: '2026-12-31', paymentStatus: 'PAID', plan: { durationMonths: 12 } });

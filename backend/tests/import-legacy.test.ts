@@ -148,15 +148,14 @@ it('refuses a commit while any source table with rows has no importer', async ()
   expect((await run()).reasons).toEqual([]);
   await source.insert('Purchase', { id: 'p1', sessionCount: 1, customerId: 'c1' });
   await source.insert('ContractTemplate', { id: 't1', name: '虛構範本', content: '虛構' });
-  await source.insert('CourseDictionary', { id: 'd1', name: '虛構課程' });
   await source.sql`create table "Unknown" as select 1 as id`;
   try {
     const before = await counts();
     // Reading a table does not make it supported.
-    const reading: Importer = { ...demo, async run(ctx) { await ctx.source.rows('CourseDictionary', ['id']); await demo.run(ctx); } };
+    const reading: Importer = { ...demo, async run(ctx) { await ctx.source.rows('ContractTemplate', ['id']); await demo.run(ctx); } };
     const report = await run({ commit: true, importers: [reading] });
     expect(report.committed).toBe(false);
-    expect(report.reasons).toEqual(['ContractTemplate', 'CourseDictionary', 'Purchase', 'Unknown'].map(table => `來源表 ${table} 有 1 筆資料，但尚未支援匯入`));
+    expect(report.reasons).toEqual(['ContractTemplate', 'Purchase', 'Unknown'].map(table => `來源表 ${table} 有 1 筆資料，但尚未支援匯入`));
     expect(await counts()).toEqual(before);
   } finally { await source.sql`drop table "Unknown"`; }
 });
