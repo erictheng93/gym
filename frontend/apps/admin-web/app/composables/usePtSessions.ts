@@ -14,7 +14,13 @@ export interface StaffPtSession {
   planGroupSize: number
   status: 'BOOKED' | 'COMPLETED' | 'NO_SHOW' | 'CANCELLED'
   cancelReason: string | null
-  attendanceMethod: 'QR' | 'MANUAL' | null
+  attendanceMethod: 'QR' | 'MANUAL' | 'SIGNATURE' | null
+  hasSignature: boolean
+}
+
+export interface PtSignature {
+  strokes: { x: number; y: number }[][]
+  signedAt: string
 }
 
 export interface CancelPtOptions {
@@ -29,6 +35,7 @@ export function usePtSessions() {
   return {
     list: (params: { from: string; to: string; branchId: string; status: string; page: number }) =>
       apiFetch<StaffPtSession[]>('/pt-sessions', { params }),
+    signature: (id: string) => apiFetch<PtSignature>(`/pt-sessions/${id}/signature`),
     cancel: (id: string, options?: CancelPtOptions) =>
       apiFetch<{ dates: string[]; affected: number }>(`/pt-sessions/${id}/cancel`, {
         method: 'POST',

@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { and, eq, isNotNull } from 'drizzle-orm';
-import { classRecords, coachNotes, db, files, legacyContractDocuments, members } from '../db/index.js';
+import { classRecords, coachNotes, db, files, legacyContractDocuments, members, ptSessionSignatures } from '../db/index.js';
 
 const DEV_KEY = '0'.repeat(64);
 
@@ -54,6 +54,7 @@ export async function assertPersonalDataKey(): Promise<void> {
     ['class_records.coach_notes', classRecords, classRecords.coachNotes, undefined],
     ['legacy_contract_documents.content', legacyContractDocuments, legacyContractDocuments.content, undefined],
     ['legacy_contract_documents.signature', legacyContractDocuments, legacyContractDocuments.signature, undefined],
+    ['pt_session_signatures.signature', ptSessionSignatures, ptSessionSignatures.signature, undefined],
     ['files.local_content', files, files.localContent, eq(files.mimeType, 'image/png')],
   ] as const) {
     const sample = await db.select({ id: table.id, stored: column }).from(table)

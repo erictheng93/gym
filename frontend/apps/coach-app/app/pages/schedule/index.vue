@@ -90,7 +90,7 @@
               <summary class="blk" :class="getTone(session.status)">
                 <span class="blk__t">{{ session.startTime.slice(0, 5) }}<small>60 分</small></span>
                 <span class="blk__m"><b>{{ session.title || '教練課' }}</b><span>{{ session.branchName }}</span><span>{{ session.names }}</span></span>
-                <span v-if="!session.groupId && session.attendanceMethod === 'MANUAL'" class="badge">手動</span>
+                <span v-if="!session.groupId && METHOD_TEXTS[session.attendanceMethod!]" class="badge">{{ METHOD_TEXTS[session.attendanceMethod!] }}</span>
                 <span class="badge badge--dot">{{ getStatusText(session.status) }}</span>
               </summary>
               <div v-if="session.status === 'BOOKED'" class="pt-actions">
@@ -105,9 +105,10 @@
               <div v-for="seat in session.seats" :key="seat.id" class="pt-seat" role="group" :aria-label="seat.memberName">
                 <div v-if="session.groupId" class="seat-status">
                   <b>{{ seat.memberName }}</b>
-                  <span>{{ getStatusText(seat.status) }}{{ seat.attendanceMethod === 'MANUAL' ? ' · 手動' : '' }}</span>
+                  <span>{{ getStatusText(seat.status) }}{{ METHOD_TEXTS[seat.attendanceMethod!] ? ` · ${METHOD_TEXTS[seat.attendanceMethod!]}` : '' }}</span>
                 </div>
                 <div v-if="seat.status !== 'CANCELLED'" class="pt-actions">
+                  <button v-if="seat.status === 'BOOKED'" class="btn btn-secondary" :disabled="!isOnline || ptBusy" @click="signSeat = seat">學員簽名</button>
                   <template v-if="!seat.attendanceCorrectedAt">
                     <button v-if="seat.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="ptBusy" @click="rollCall(seat, true)">{{ seat.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
                     <button v-if="seat.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="ptBusy" @click="rollCall(seat, false)">{{ seat.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
@@ -124,6 +125,7 @@
     </template>
 
     <LessonRecord :session="recordSeat" @close="recordSeat = null" />
+    <PtSignature :session="signSeat" @close="closeSignature" />
 
     <AppModal
       :model-value="!!addTarget"
@@ -257,6 +259,9 @@ const STATUS_TONES: Record<string, string> = {
   NO_SHOW: 'tone-rose',
 }
 
+/** A QR check-in is the normal way and gets no label. */
+const METHOD_TEXTS: Record<string, string> = { MANUAL: '手動', SIGNATURE: '簽名' }
+
 const STATUS_TEXTS: Record<string, string> = {
   BOOKED: '待上課',
   SCHEDULED: '待上課',
@@ -270,6 +275,7 @@ const STATUS_TEXTS: Record<string, string> = {
 <script setup lang="ts">
 import LessonRecord from '~/components/LessonRecord.vue'
 import PtPartners from '~/components/PtPartners.vue'
+import PtSignature from '~/components/PtSignature.vue'
 import { ptLessons, type PtLesson } from '~/utils/ptLessons'
 import AppModal from '@ui/components/feedback/AppModal.vue'
 import { useCoachPt, type CoachPtSession } from '~/composables/useCoachPt'
@@ -475,6 +481,13 @@ function started(session: CoachPtSession) {
 }
 
 const recordSeat = ref<CoachPtSession | null>(null)
+const signSeat = ref<CoachPtSession | null>(null)
+
+function closeSignature(changed: boolean) {
+  signSeat.value = null
+  if (changed) return loadSchedule()
+}
+
 const addTarget = ref<PtLesson | null>(null)
 const addIds = ref<string[]>([])
 

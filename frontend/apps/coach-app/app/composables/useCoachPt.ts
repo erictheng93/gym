@@ -4,8 +4,9 @@ export type CoachPtSession = {
   id: string; branchName: string; memberId: string; memberName: string; sessionDate: string; startTime: string; endTime: string
   status: 'BOOKED' | 'COMPLETED' | 'NO_SHOW' | 'CANCELLED'; attendanceCorrectedAt: string | null
   groupId: string | null; groupSize: number; groupCount: number
-  attendanceMethod: 'QR' | 'MANUAL' | null
+  attendanceMethod: 'QR' | 'MANUAL' | 'SIGNATURE' | null
 }
+export type Stroke = { x: number; y: number }[]
 /** A field left out of a save keeps its value; an empty string clears it. */
 export type LessonRecord = {
   warmup: string | null; main: Record<string, unknown> | null; cooldown: string | null
@@ -39,6 +40,8 @@ export function useCoachPt() {
       request<RecurringPtResult>('/sessions/recurring', { method: 'POST', body: { ...body, preview } }),
     attendance: (id: string, attended: boolean, reason?: string) =>
       request('/sessions/' + id + '/attendance', { method: 'POST', body: { attended, reason } }),
+    sign: (id: string, strokes: Stroke[]) =>
+      request<Pick<CoachPtSession, 'attendanceMethod'>>('/sessions/' + id + '/signature', { method: 'POST', body: { strokes } }),
     record: (id: string) => request<LessonRecord | null>('/sessions/' + id + '/record'),
     saveRecord: (id: string, body: Partial<LessonRecord>) => request<LessonRecord>('/sessions/' + id + '/record', { method: 'PUT', body }),
     cancel: (id: string, reason: string, options?: { following?: boolean; preview?: boolean; wholeGroup?: boolean }) =>

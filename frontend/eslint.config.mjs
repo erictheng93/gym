@@ -70,6 +70,7 @@ export default tseslint.config(
         KeyboardEvent: 'readonly',
         MouseEvent: 'readonly',
         TouchEvent: 'readonly',
+        PointerEvent: 'readonly',
         DragEvent: 'readonly',
         HTMLElement: 'readonly',
         HTMLVideoElement: 'readonly',

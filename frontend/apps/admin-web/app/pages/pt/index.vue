@@ -2,16 +2,19 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { taipeiDate } from '@gym-nexus/shared/utils'
 import AppModal from '@ui/components/feedback/AppModal.vue'
-import type { StaffPtSession } from '~/composables/usePtSessions'
+import SignatureInk from '~/components/SignatureInk.vue'
+import type { PtSignature, StaffPtSession } from '~/composables/usePtSessions'
 import { LABELS } from '~/constants'
 
 definePageMeta({ middleware: 'auth' })
-const { list, cancel } = usePtSessions()
+const { list, cancel, signature } = usePtSessions()
 const { user } = useAuth()
 const { branches, fetchBranches } = useBranches()
 const toast = useToast()
 const labels = { BOOKED: '已預約', COMPLETED: '已到', NO_SHOW: '未到', CANCELLED: '已取消' }
-const canCancel = computed(() => ['admin', 'manager'].includes(user.value?.role ?? ''))
+const methods = { QR: 'QR', MANUAL: '手動', SIGNATURE: '簽名' }
+// Cancelling and reading signatures are both for store managers and up.
+const isManager = computed(() => ['admin', 'manager'].includes(user.value?.role ?? ''))
 
 function addDays(ymd: string, days: number): string {
   const d = new Date(`${ymd}T00:00:00Z`)
@@ -46,6 +49,34 @@ async function load() {
 watch(filters, () => { if (page.value === 1) load(); else page.value = 1 })
 watch(page, load)
 onMounted(() => { fetchBranches(); load() })
+
+const signedLesson = ref<StaffPtSession | null>(null)
+const signed = ref<PtSignature | null>(null)
+const signatureError = ref('')
+let signatureRequest = 0
+async function openSignature(row: StaffPtSession) {
+  const request = ++signatureRequest
+  signedLesson.value = row
+  signed.value = null
+  signatureError.value = ''
+  try {
+    const { data } = await signature(row.id)
+    if (!data) throw new Error('簽名載入失敗')
+    if (request === signatureRequest) signed.value = data
+  } catch (e) {
+    if (request === signatureRequest) signatureError.value = e instanceof Error ? e.message : '簽名載入失敗'
+  }
+}
+
+function closeSignature() {
+  signatureRequest++
+  signedLesson.value = signed.value = null
+}
+
+const signedTime = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+})
 
 const cancelTarget = ref<StaffPtSession | null>(null)
 const cancelFollowing = ref(false)
@@ -146,7 +177,7 @@ async function confirmCancel() {
     <p v-else-if="!rows.length" class="empty-state">沒有符合條件的教練課</p>
     <div v-else class="card table-wrap">
       <table>
-        <thead><tr><th>日期與時間</th><th>分店</th><th>教練</th><th>會員</th><th>狀態</th><th v-if="canCancel">操作</th></tr></thead>
+        <thead><tr><th>日期與時間</th><th>分店</th><th>教練</th><th>會員</th><th>狀態</th><th v-if="isManager">操作</th></tr></thead>
         <tbody>
           <tr v-for="row in rows" :key="row.id">
             <td>
@@ -160,8 +191,8 @@ async function confirmCancel() {
             <td data-label="分店">{{ row.branchName }}</td>
             <td data-label="教練">{{ row.coachName }}</td>
             <td data-label="會員">{{ row.memberName }}</td>
-            <td class="session-status">{{ labels[row.status] }}<span v-if="row.attendanceMethod" class="badge method">{{ row.attendanceMethod === 'QR' ? 'QR' : '手動' }}</span><span v-else-if="row.status === 'COMPLETED' || row.status === 'NO_SHOW'" class="badge method">未記錄</span><small v-if="row.cancelReason">（{{ row.cancelReason }}）</small></td>
-            <td v-if="canCancel" class="actions"><button v-if="row.status === 'BOOKED'" class="btn btn-secondary" @click="openCancelModal(row)">取消預約</button></td>
+            <td class="session-status">{{ labels[row.status] }}<span v-if="row.attendanceMethod" class="badge method">{{ methods[row.attendanceMethod] }}</span><span v-else-if="row.status === 'COMPLETED' || row.status === 'NO_SHOW'" class="badge method">未記錄</span><small v-if="row.cancelReason">（{{ row.cancelReason }}）</small></td>
+            <td v-if="isManager" class="actions"><button v-if="row.status === 'BOOKED'" class="btn btn-secondary" @click="openCancelModal(row)">取消預約</button><button v-if="row.hasSignature" class="btn btn-secondary" @click="openSignature(row)">查看簽名</button></td>
           </tr>
         </tbody>
       </table>
@@ -170,6 +201,18 @@ async function confirmCancel() {
       <button class="btn" :disabled="page <= 1" @click="page--">上一頁</button>{{ page }} / {{ pages }}
       <button class="btn" :disabled="page >= pages" @click="page++">下一頁</button>
     </nav>
+
+    <AppModal :model-value="!!signedLesson" title="學員簽名" max-width="md" @update:model-value="closeSignature">
+      <div v-if="signedLesson" class="signature">
+        <p><strong>{{ signedLesson.memberName }}</strong> · {{ signedLesson.sessionDate }} {{ signedLesson.startTime.slice(0, 5) }} · {{ signedLesson.coachName }}</p>
+        <template v-if="signed">
+          <SignatureInk :strokes="signed.strokes" class="signature__ink" />
+          <p class="signature__note">簽署時間 {{ signedTime.format(new Date(signed.signedAt)) }}。每次查看都會留下紀錄。</p>
+        </template>
+        <p v-else-if="signatureError" role="alert" class="cancel-error">{{ signatureError }} <button class="btn btn-secondary" @click="openSignature(signedLesson)">重試</button></p>
+        <p v-else role="status">載入中…</p>
+      </div>
+    </AppModal>
 
     <AppModal
       :model-value="!!cancelTarget"
@@ -241,6 +284,10 @@ th, td { padding: .75rem 1rem; text-align: start; }
 td { overflow-wrap: anywhere; }
 .lesson-labels { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .375rem; font-variant-numeric: tabular-nums; }
 .method { margin-inline-start: .5rem; }
+.signature { display: grid; gap: 1rem; }
+.signature p { margin: 0; overflow-wrap: anywhere; }
+.signature__ink { height: 200px; stroke-width: 4; }
+.signature__note { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
 .cancel-modal-body { display: grid; gap: 1rem; }
 .cancel-radios { display: grid; }
 .cancel-radios + .cancel-radios { border-top: 1px solid var(--color-divider); padding-top: .5rem; }
