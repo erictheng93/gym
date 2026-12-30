@@ -141,3 +141,35 @@ it('previews text literally, removes stale results and requests a PDF via POST',
   expect(sent()).toEqual({ planType: 'COUNT_BASED', body: '第二份', format: 'pdf' })
   expect(download).toHaveBeenCalledOnce()
 })
+
+it('reloads after a conflict without losing edits and rebases the next publication', async () => {
+  const { w, click } = await page()
+  await w.get('input').setValue('我的版本')
+  await w.get('textarea').setValue('我的條款')
+  request.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: '版本衝突' }) })
+  await click('發布新版本')
+  const latest = { ...current, name: '最新版本', version: 3 }
+  reply({ templates: [latest, { ...current, isActive: false }, older], fields: ['會員姓名'] })
+  await click('載入最新版本')
+  expect(w.get('input').element.value).toBe('我的版本')
+  expect(w.get('textarea').element.value).toBe('我的條款')
+  expect(w.findAll('summary')).toHaveLength(2)
+  reply({ ...latest, version: 4 })
+  await click('發布新版本')
+  expect(sent()).toMatchObject({ baseVersion: 3, name: '我的版本', body: '我的條款' })
+})
+
+it('retries a failed initial load', async () => {
+  request.mockRejectedValueOnce(new Error('offline'))
+  const { w, click } = await page()
+  expect(w.get('[role=alert]').text()).toContain('無法載入')
+  await click('重試')
+  expect(w.get('textarea').element.value).toBe(current.body)
+})
+
+it('shows the PDF error instead of downloading an error response', async () => {
+  const { w, click } = await page()
+  request.mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ error: '不認得的欄位' }) })
+  await click('下載預覽 PDF')
+  expect(w.get('[role=alert]').text()).toContain('不認得的欄位')
+})

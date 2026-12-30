@@ -20,7 +20,7 @@ function planState() {
   return {
     active: undefined as ContractTemplate | undefined,
     history: [] as ContractTemplate[],
-    name: '', body: '', preview: '', error: ''
+    name: '', body: '', preview: '', error: '', conflict: false
   }
 }
 const plans = reactive({ COUNT_BASED: planState(), TIME_BASED: planState() })
@@ -30,25 +30,32 @@ function changed(p: ReturnType<typeof planState>) {
 }
 const dirty = computed(() => Object.values(plans).some(changed))
 
-async function load() {
-  loading.value = true
+async function load(latest?: PlanType) {
+  if (latest) busy.value = true
+  else loading.value = true
   loadError.value = ''
   try {
     const data = await api.list()
     fields.value = data.fields
-    for (const template of data.templates) {
-      const p = plans[template.planType]
-      if (template.isActive) {
-        p.active = template
-        p.name = template.name
-        p.body = template.body
-      } else {
-        p.history.push(template)
+    for (const type of Object.keys(plans) as PlanType[]) {
+      if (latest && latest !== type) continue
+      const p = plans[type]
+      const versions = data.templates.filter(t => t.planType === type)
+      p.active = versions.find(t => t.isActive)
+      p.history = versions.filter(t => !t.isActive)
+      if (!latest) {
+        p.name = p.active?.name ?? ''
+        p.body = p.active?.body ?? ''
       }
+      p.conflict = false
+      p.error = ''
     }
   } catch {
-    loadError.value = '無法載入合約範本，請重試。'
+    const message = '無法載入合約範本，請重試。'
+    if (latest) plans[latest].error = message
+    else loadError.value = message
   } finally {
+    busy.value = false
     loading.value = false
   }
 }
@@ -115,6 +122,7 @@ async function submit(action: 'publish' | 'preview' | 'download') {
       await api.download(selected.value, p.body)
     }
   } catch (error) {
+    if (action === 'publish' && (error as { status?: number })?.status === 409) p.conflict = true
     p.error = error instanceof Error ? error.message : '操作失敗，請重試。'
   } finally {
     busy.value = false
@@ -128,7 +136,7 @@ async function submit(action: 'publish' | 'preview' | 'download') {
     <p v-if="loading" role="status">載入中…</p>
     <div v-else-if="loadError" class="alert alert--error" role="alert">
       {{ loadError }}
-      <button class="btn btn-secondary btn-small" @click="load">重試</button>
+      <button class="btn btn-secondary btn-small" @click="load()">重試</button>
     </div>
     <div v-else class="stack">
       <div class="row">
@@ -172,8 +180,9 @@ async function submit(action: 'publish' | 'preview' | 'download') {
             />
           </label>
           <p v-if="plan.error" role="alert" class="alert alert--error">{{ plan.error }}</p>
+          <button v-if="plan.conflict" class="btn btn-secondary" :disabled="busy" @click="load(selected)">載入最新版本</button>
           <button
-            class="btn btn-primary" :disabled="busy || !changed(plan) || !plan.name.trim() || !plan.body.trim()"
+            class="btn btn-primary" :disabled="busy || plan.conflict || !changed(plan) || !plan.name.trim() || !plan.body.trim()"
             @click="submit('publish')"
           >
             發布新版本

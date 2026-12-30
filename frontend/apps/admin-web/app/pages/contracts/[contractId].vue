@@ -79,7 +79,7 @@ const {
   cancelContract,
   transferContract,
   renewContract,
-  signContract
+  deliverContractForReview
 } = useContracts()
 const { confirm } = useConfirm()
 const { user } = useAuth()
@@ -126,8 +126,6 @@ const transferForm = reactive({
 const transferResults = ref<ApiMember[]>([])
 const hasSearchedRecipient = ref(false)
 
-const representativeImage = ref('')
-const signatureImage = ref('')
 const contractApiBase = useRuntimeConfig().public.apiBaseUrl
 
 const contractId = computed(() => route.params.contractId as string)
@@ -297,12 +295,8 @@ const status = computed(() => contract.value?.status)
 const canActivate = computed(() => status.value === 'DRAFT')
 const isSigned = computed(() => !!contract.value?.contractPdf)
 const activationReady = computed(() => isSigned.value || contract.value?.requireContractSignature === false)
-const keepMemberSignature = computed(() => status.value !== 'DRAFT' && !!contract.value?.digitalSignature)
-
-// 簽名：草稿可重簽；有效/暫停中的合約只能補簽一次（例如轉讓取得的合約），不可覆蓋
-const canSign = computed(() =>
-  status.value === 'DRAFT' || ((status.value === 'ACTIVE' || status.value === 'PAUSED') && !isSigned.value)
-)
+const review = computed(() => contract.value?.review)
+const reviewing = computed(() => !!review.value && toLocalDateString() < review.value.signableOn)
 
 // 與後端一致：轉讓限店長以上
 const isManager = computed(() => ['super_admin', 'admin', 'manager'].includes(user.value?.role ?? ''))
@@ -483,20 +477,22 @@ const handleRenew = async () => {
   }
 }
 
-// 會員簽名（POST /contracts/:id/signature）
-const openSignModal = () => {
-  signatureImage.value = ''
-  representativeImage.value = ''
-  showSignModal.value = true
+const deliver = async () => {
+  const current = contract.value
+  if (!current?.review || isProcessing.value) return
+  const { deliveredOn, signableOn } = current.review
+  const shift = current.status === 'DRAFT' && current.startDate < signableOn
+  const message = deliveredOn
+    ? '審閱期會重新計算。請重新下載合約並交給會員。'
+    : '最早 ' + signableOn + ' 可簽名。' + (shift ? '起始日會改為 ' + signableOn + '，到期日順延相同天數。' : '')
+  if (!await confirm({ title: deliveredOn ? '重新交付合約？' : '交付合約供審閱？', message, confirmText: '確認交付' })) return
+  await runAction(() => deliverContractForReview(current.id), '已記錄交付日，請下載審閱用合約交給會員。')
 }
 
-const handleSaveSignature = async () => {
-  if (!contract.value || !representativeImage.value || (!keepMemberSignature.value && !signatureImage.value)) return
-  const id = contract.value.id
-  const image = signatureImage.value
-  await runAction(() => signContract(id, image || undefined, representativeImage.value), MESSAGES.SUCCESS.CONTRACT_SIGNED, () => {
-    showSignModal.value = false
-  })
+const signed = async () => {
+  showSignModal.value = false
+  useToast().success(MESSAGES.SUCCESS.CONTRACT_SIGNED)
+  await loadContract()
 }
 
 // 打開延期 Modal
@@ -674,7 +670,7 @@ const openTerminateModal = () => {
 
         <!-- Signature + change log -->
         <div class="span-5 side-stack">
-          <section v-if="contract.digitalSignature || isSigned || canSign" class="card card-pad signature-card" data-testid="signature-card">
+          <section v-if="contract.digitalSignature || isSigned || review" class="card card-pad signature-card" data-testid="signature-card">
             <h3 class="card-title">{{ PAGES.CONTRACTS.E_SIGNATURE }}</h3>
             <div v-if="contract.signatureUrl" class="signature-preview">
               <img :src="contract.signatureUrl" :alt="PAGES.CONTRACTS.E_SIGNATURE" />
@@ -683,8 +679,23 @@ const openTerminateModal = () => {
             <p v-else class="signature-status text-secondary">
               {{ PAGES.CONTRACTS.NOT_SIGNED }}<template v-if="canActivate && !activationReady">：{{ PAGES.CONTRACTS.SIGN_REQUIRED_TO_ACTIVATE }}</template>
             </p>
-            <a v-if="isSigned" class="btn btn-secondary btn-small" :href="`${contractApiBase}/api/pdf/contracts/${contract.id}/pdf`">下載簽署版 PDF</a>
-            <button v-if="canSign" class="btn btn-secondary btn-small signature-action" @click="openSignModal">
+            <p v-if="contract.guardianName">法定代理人 {{ contract.guardianName }} · {{ contract.guardianPhone }}</p>
+            <template v-if="!isSigned && review">
+              <p v-if="review.deliveredOn" class="review-date">
+                已於 {{ review.deliveredOn }} 交付，最早 {{ review.signableOn }} 可簽名
+              </p>
+              <p v-else class="review-date">尚未交付</p>
+              <button class="btn btn-secondary btn-small" data-testid="deliver" :disabled="isProcessing" @click="deliver">
+                {{ review.deliveredOn ? '重新交付' : '交付合約供審閱' }}
+              </button>
+            </template>
+            <a v-if="isSigned || review?.deliveredOn" class="btn btn-secondary btn-small" :href="`${contractApiBase}/api/pdf/contracts/${contract.id}/pdf`">
+              {{ isSigned ? '下載簽署版 PDF' : '下載審閱用合約' }}
+            </a>
+            <button
+              v-if="review && (isSigned || review.deliveredOn)" class="btn btn-primary btn-small signature-action"
+              :disabled="reviewing || isProcessing" @click="showSignModal = true"
+            >
               {{ isSigned ? PAGES.CONTRACTS.RESIGN_CONTRACT : PAGES.CONTRACTS.SIGN_CONTRACT }}
             </button>
           </section>
@@ -842,6 +853,7 @@ const openTerminateModal = () => {
           <p class="modal-desc text-secondary">{{ PAGES.CONTRACTS.COUPON_HINT }}</p>
           <div class="modal-form">
             <div class="input-group">
+              <p v-if="review?.deliveredOn" class="alert alert--warning">金額改變後須重新交付合約供審閱。</p>
               <label class="input-label" for="coupon-code">{{ PAGES.CONTRACTS.COUPON_CODE }}</label>
               <div class="transfer-search">
                 <input
@@ -975,33 +987,11 @@ const openTerminateModal = () => {
       </div>
     </Teleport>
 
-    <!-- Signature Modal -->
-    <Teleport to="body">
-      <div v-if="showSignModal" class="modal-overlay" @click.self="showSignModal = false">
-        <div class="modal-content glass-card modal-wide">
-          <h3 class="modal-title">{{ PAGES.CONTRACTS.SIGN_CONTRACT }}</h3>
-          <p class="modal-desc text-secondary">{{ PAGES.CONTRACTS.SIGN_INSTRUCTION }}</p>
-          <template v-if="!keepMemberSignature">
-            <p>會員簽名</p>
-            <LazySignaturePad v-model="signatureImage" />
-          </template>
-          <p v-else>已保存原會員簽名。</p>
-          <p>健身房代表簽名</p>
-          <LazySignaturePad v-model="representativeImage" />
-          <div class="modal-actions">
-            <button class="btn btn-secondary" @click="showSignModal = false">{{ MESSAGES.FORM.CANCEL }}</button>
-            <button
-              class="btn btn-primary"
-              data-testid="save-signature"
-              :disabled="isProcessing || !representativeImage || (!keepMemberSignature && !signatureImage)"
-              @click="handleSaveSignature"
-            >
-              {{ isProcessing ? MESSAGES.ACTIONS.PROCESSING : PAGES.CONTRACTS.SAVE_SIGNATURE }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
+    <ContractSignDialog
+      v-if="showSignModal && contract"
+      :contract-id="contract.id" :member-id="contract.memberId"
+      @close="showSignModal = false" @signed="signed"
+    />
 
     <!-- Terminate Modal -->
     <Teleport to="body">
@@ -1421,7 +1411,7 @@ const openTerminateModal = () => {
 
 /* Signature Preview */
 .signature-preview {
-  background: var(--color-bg-quaternary);
+  background: #fff;
   border-radius: var(--radius-lg);
   padding: 14px;
   display: grid;
@@ -1788,6 +1778,8 @@ const openTerminateModal = () => {
 }
 
 /* Signature status + action */
+.signature-card { display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+.review-date { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
 .signature-status {
   margin: 0;
   font-size: 15px;

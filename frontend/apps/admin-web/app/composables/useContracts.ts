@@ -23,6 +23,9 @@ export interface ApiContract {
   salesPersonId: string | null
   status: ContractStatus
   signDate: string | null
+  reviewDeliveredOn?: string | null
+  guardianName?: string | null
+  guardianPhone?: string | null
   startDate: string
   originalEndDate: string
   endDate: string
@@ -85,8 +88,28 @@ export interface ApiContractLog {
 
 export interface ContractCoupon { code: string; name: string; discountAmount: string }
 
+export interface ContractTerms {
+  terms: {
+    name: string
+    version: number
+    summary: { label: string; value: string }[]
+    text: string
+    digest: string
+  } | null
+  guardianRequired: boolean | null
+}
+
+export interface SignContractBody {
+  image: string
+  representativeImage: string
+  termsAccepted: true
+  termsDigest: string
+  guardian?: { name: string; phone: string; image: string }
+}
+
 /** GET /api/contracts/:id */
 export interface ApiContractDetail extends ApiContractListRow {
+  review?: { deliveredOn: string | null; signableOn: string } | null
   branch: { id: string; name: string } | null
   /** Short-lived URL of the signature image; null when unsigned or storage is not configured */
   requireContractSignature?: boolean
@@ -106,6 +129,7 @@ export interface ContractView extends Omit<ApiContract, 'totalAmount' | 'paidAmo
 }
 
 export interface ContractDetail extends ContractView {
+  review: ApiContractDetail['review']
   branch: { id: string; name: string } | null
   requireContractSignature?: boolean
   signatureUrl: string | null
@@ -189,6 +213,7 @@ export const normalizeContractRow = (row: ApiContractListRow): ContractView =>
 
 export const normalizeContractDetail = (detail: ApiContractDetail): ContractDetail => ({
   ...normalizeContractRow(detail),
+  review: detail.review ?? null,
   branch: detail.branch ?? null,
   signatureUrl: detail.signatureUrl ?? null,
   renewalStartDate: detail.renewalStartDate ?? null,
@@ -286,6 +311,11 @@ export const useContracts = () => {
     return promise
   }
 
+  const invalidateAfterWrite = () => {
+    invalidateCache([CACHE_KEYS.CONTRACTS, CACHE_KEYS.MEMBERS, CACHE_KEYS.PAYMENTS])
+    invalidateContractReads()
+  }
+
   /** POST to a contract action; returns the response data, or null after showing the backend's reason */
   const runAction = async <T>(
     path: string,
@@ -298,8 +328,7 @@ export const useContracts = () => {
       const { data } = await apiFetch<T>(path, { method: 'POST', ...(body !== undefined ? { body } : {}), ...(headers ? { headers } : {}) })
       if (!data) throw new Error(fallback)
       // 合約狀態與金額變更會影響會員狀態與付款資料
-      invalidateCache([CACHE_KEYS.CONTRACTS, CACHE_KEYS.MEMBERS, CACHE_KEYS.PAYMENTS])
-      invalidateContractReads()
+      invalidateAfterWrite()
       return data
     } catch (error) {
       handleError(error, { context, customMessage: apiErrorMessage(error, fallback) })
@@ -376,10 +405,31 @@ export const useContracts = () => {
     return data ? normalizeContract(data) : null
   }
 
-  // 會員簽名：PNG data URL 上傳至檔案儲存，合約指向該檔案（啟用前必須簽名）
-  const signContract = async (id: string, image: string | undefined, representativeImage: string): Promise<ContractView | null> => {
-    const data = await runAction<ApiContract>(`/contracts/${id}/signature`, { image, representativeImage }, 'useContracts.signContract', MESSAGES.ERRORS.CONTRACT_SIGNATURE_FAILED)
+  const deliverContractForReview = async (id: string) => {
+    const data = await runAction<ApiContract>(`/contracts/${id}/review-delivery`, undefined, 'useContracts.deliverContractForReview', '交付合約失敗')
     return data ? normalizeContract(data) : null
+  }
+
+  const getContractTerms = async (id: string): Promise<ContractTerms | null> => {
+    try {
+      const { data } = await apiFetch<ContractTerms>(`/contracts/${id}/terms`)
+      return data ?? null
+    } catch (error) {
+      handleError(error, { context: 'useContracts.getContractTerms', customMessage: apiErrorMessage(error, '無法載入條款') })
+      return null
+    }
+  }
+
+  const signContract = async (id: string, body: SignContractBody) => {
+    try {
+      const { data } = await apiFetch<ApiContract>(`/contracts/${id}/signature`, { method: 'POST', body })
+      if (!data) throw new Error(MESSAGES.ERRORS.CONTRACT_SIGNATURE_FAILED)
+      invalidateAfterWrite()
+      return { ok: true } as const
+    } catch (error) {
+      const status = error instanceof Error && 'status' in error && typeof error.status === 'number' ? error.status : 0
+      return { ok: false, status, error: status ? apiErrorMessage(error, MESSAGES.ERRORS.CONTRACT_SIGNATURE_FAILED) : '無法儲存簽名，請確認連線後重試。' } as const
+    }
   }
 
   // 統計資料（每個狀態一次 limit=1 查詢，取 pagination.total）
@@ -428,6 +478,8 @@ export const useContracts = () => {
     cancelContract,
     transferContract,
     renewContract,
+    deliverContractForReview,
+    getContractTerms,
     signContract,
     getContractStats
   }

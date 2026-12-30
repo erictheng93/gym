@@ -483,7 +483,7 @@ signContract(id, body: SignContractBody): Promise<{ ok: true } | { ok: false; st
 - 移除 `new.vue` 的簽名板、摘要條款與相關欄位，以及明細頁的 `keepMemberSignature`。`constants` 中不再使用的簽名文字一併刪除。
 - 明細頁有代理人時顯示姓名與電話。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -512,9 +512,9 @@ signContract(id, body: SignContractBody): Promise<{ ok: true } | { ok: false; st
 
 簽名板的替身要模仿真實元件：筆跡留著，直到重新掛載才消失。用 `global.components` 註冊，不要用 `stubs`，否則每次重繪都會重新掛載，測不出筆跡殘留。
 
-- [ ] **步驟 2：確認失敗，再實作**
-- [ ] **步驟 3：驗證** — 同任務 4
-- [ ] **步驟 4：提交** — `feat(admin): deliver a contract for review before signing`
+- [x] **步驟 2：確認失敗，再實作**
+- [x] **步驟 3：驗證** — 同任務 4
+- [x] **步驟 4：提交** — `feat(admin): deliver a contract for review before signing`
 
 ---
 

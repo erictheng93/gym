@@ -413,14 +413,33 @@ describe('useContracts', () => {
       expect(result).toMatchObject({ id: 'c-3', status: 'DRAFT', totalAmount: 4800 })
     })
 
-    it('sign 把 PNG data URL 送到 /signature', async () => {
-      const { signContract } = useContracts()
-      ok({ ...apiContract, digitalSignature: 'file-1' })
+    const body = { image: 'png', representativeImage: 'rep', termsAccepted: true as const, termsDigest: 'digest' }
 
-      const result = await signContract('c-1', 'data:image/png;base64,AAAA', 'rep')
+    it('delivers without a supplied date and shows the backend refusal', async () => {
+      const { deliverContractForReview } = useContracts()
+      ok(apiContract)
+      expect(await deliverContractForReview('c-1')).toMatchObject({ totalAmount: 30000 })
+      expect(lastCall()).toEqual(['/contracts/c-1/review-delivery', { method: 'POST' }])
+      mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('尚未設定合約範本'))
+      expect(await deliverContractForReview('c-1')).toBeNull()
+      expect(mockHandleError).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ customMessage: '尚未設定合約範本' }))
+    })
 
-      expect(lastCall()).toEqual(['/contracts/c-1/signature', { method: 'POST', body: { image: 'data:image/png;base64,AAAA', representativeImage: 'rep' } }])
-      expect(result?.digitalSignature).toBe('file-1')
+    it('reads the terms, submits consent and invalidates cached contracts', async () => {
+      const { getContractTerms, signContract } = useContracts()
+      const data = { terms: { digest: 'digest' }, guardianRequired: false }
+      ok(data)
+      expect(await getContractTerms('c-1')).toEqual(data)
+      expect(lastCall()).toEqual(['/contracts/c-1/terms'])
+      ok(apiContract)
+      expect(await signContract('c-1', body)).toEqual({ ok: true })
+      expect(lastCall()).toEqual(['/contracts/c-1/signature', { method: 'POST', body }])
+      expect(mockInvalidateCache).toHaveBeenCalled()
+    })
+
+    it('returns the backend status and reason to the dialog', async () => {
+      mockFetchInstance.apiFetch.mockRejectedValueOnce(Object.assign(new Error('重新閱讀'), { status: 409 }))
+      expect(await useContracts().signContract('c-1', body)).toEqual({ ok: false, status: 409, error: '重新閱讀' })
     })
 
     it('轉讓被後端拒絕時回傳 null 並顯示原因', async () => {

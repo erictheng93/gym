@@ -184,7 +184,7 @@ defineExpose({
   height: 200px;
   border: 2px dashed var(--color-border-strong);
   border-radius: var(--radius-lg);
-  background: var(--color-bg-primary);
+  background: #fff;
   overflow: hidden;
   transition: border-color var(--duration-fast) var(--ease-out);
 }
@@ -214,7 +214,7 @@ defineExpose({
   flex-direction: column;
   align-items: center;
   gap: var(--space-sm);
-  color: var(--color-text-tertiary);
+  color: #64646a;
   font-size: 14px;
   pointer-events: none;
 }

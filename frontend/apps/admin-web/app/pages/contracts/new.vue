@@ -20,7 +20,7 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
-const { createContract, signContract } = useContracts()
+const { createContract } = useContracts()
 const { plans, fetchPlans } = usePlans()
 const { fetchAllEmployees } = useEmployees()
 const salesPeople = ref<Array<{ id: string; fullName: string; employeeCode: string }>>([])
@@ -29,7 +29,7 @@ const { branches, fetchBranches } = useBranches()
 const isLoading = ref(true)
 const isSubmitting = ref(false)
 const currentStep = ref(1)
-const totalSteps = 3
+const totalSteps = 2
 
 // Form validation - 使用 composable
 const { errors, validate, setError, clearErrors } = useFormValidation<typeof form>()
@@ -41,9 +41,7 @@ const form = reactive({
   branch_id: '',
   start_date: toLocalDateString(),
   total_amount: 0,
-  notes: '',
-  representative_signature: '',
-  digital_signature: ''
+  notes: ''
 })
 
 const { members, query: memberQuery, loadOptions } = useMemberPicker(() => form.member_id)
@@ -122,13 +120,6 @@ const validateStep = (step: number) => {
     })
   }
 
-  if (step === 3) {
-    return validate(form, {
-      representative_signature: [required('請健身房代表簽名')],
-      digital_signature: [required(PAGES.CONTRACTS.ERROR_SIGNATURE_REQUIRED)]
-    })
-  }
-
   return true
 }
 
@@ -152,12 +143,10 @@ const formatDate = (dateStr: string | undefined | null) => {
 }
 
 
-const handleSubmit = async (saveDraft = false) => {
-  if (isSubmitting.value || (!saveDraft && !validateStep(3))) return
-
+const handleSubmit = async () => {
+  if (isSubmitting.value || currentStep.value !== totalSteps || !validateStep(2)) return
   isSubmitting.value = true
   try {
-    // Creating the draft first lets staff resume signing on its detail page after a storage failure.
     const created = await createContract({
       memberId: form.member_id,
       ...(form.sales_person_id && { salesPersonId: form.sales_person_id }),
@@ -174,18 +163,8 @@ const handleSubmit = async (saveDraft = false) => {
       return
     }
 
-    // The contract exists as a DRAFT either way; if the signature fails to save, staff re-sign on its page
-    if (saveDraft) {
-      await router.push(`/contracts/${created.id}`)
-      return
-    }
-    const signed = await signContract(created.id, form.digital_signature, form.representative_signature)
-    if (signed) {
-      useToast().success(MESSAGES.SUCCESS.CONTRACT_CREATED)
-    } else {
-      useToast().warning(PAGES.CONTRACTS.SIGNATURE_SAVE_FAILED_AFTER_CREATE)
-    }
-    router.push(`/contracts/${created.id}`)
+    useToast().success(MESSAGES.SUCCESS.CONTRACT_CREATED)
+    await router.push(`/contracts/${created.id}`)
   } finally {
     isSubmitting.value = false
   }
@@ -230,7 +209,7 @@ const handleSubmit = async (saveDraft = false) => {
             <template v-else>{{ step }}</template>
           </div>
           <span class="step-label">
-            {{ step === 1 ? PAGES.CONTRACTS.STEP_SELECT_PLAN : step === 2 ? PAGES.CONTRACTS.STEP_CONFIRM : PAGES.CONTRACTS.STEP_SIGN }}
+            {{ step === 1 ? PAGES.CONTRACTS.STEP_SELECT_PLAN : PAGES.CONTRACTS.STEP_CONFIRM }}
           </span>
         </div>
         <div class="progress-line">
@@ -406,6 +385,7 @@ const handleSubmit = async (saveDraft = false) => {
                 rows="3"
                 :placeholder="PAGES.CONTRACTS.NOTES_PLACEHOLDER"
               ></textarea>
+              <span v-if="errors.notes" class="error-text">{{ errors.notes }}</span>
             </div>
           </div>
 
@@ -413,43 +393,6 @@ const handleSubmit = async (saveDraft = false) => {
           <div class="total-amount-card card--ink">
             <span class="total-label">{{ PAGES.CONTRACTS.TOTAL_AMOUNT }}</span>
             <span class="total-value display-number">{{ formatCurrency(form.total_amount ?? 0) }}</span>
-          </div>
-        </section>
-
-        <!-- Step 3: Signature -->
-        <section v-if="currentStep === 3" class="form-step card">
-          <h2 class="section-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-            </svg>
-            {{ PAGES.CONTRACTS.E_SIGNATURE }}
-          </h2>
-
-          <div class="signature-section">
-            <p class="signature-notice text-secondary">
-              {{ PAGES.CONTRACTS.SIGN_INSTRUCTION }}
-            </p>
-
-            <!-- 使用 Lazy 前缀按需加載簽名組件 -->
-            <p>會員簽名</p>
-            <LazySignaturePad v-model="form.digital_signature" />
-            <span v-if="errors.digital_signature" class="error-text">{{ errors.digital_signature }}</span>
-
-            <p>健身房代表簽名</p>
-            <LazySignaturePad v-model="form.representative_signature" />
-            <span v-if="errors.representative_signature" class="error-text">{{ errors.representative_signature }}</span>
-
-            <!-- Contract Terms -->
-            <div class="contract-terms">
-              <h4>{{ PAGES.CONTRACTS.CONTRACT_TERMS }}</h4>
-              <ul>
-                <li>本合約自 {{ formatDate(form.start_date) }} 起生效，至 {{ formatDate(calculatedEndDate) }} 止。</li>
-                <li>合約金額為 {{ formatCurrency(form.total_amount ?? 0) }}。</li>
-                <li v-if="selectedPlan?.allowPause">{{ PAGES.CONTRACTS.PAUSE_HINT }}</li>
-                <li v-if="selectedPlan?.allowTransfer">本方案允許轉讓給其他會員。</li>
-                <li>{{ PAGES.CONTRACTS.SIGN_LEGAL_NOTE }}</li>
-              </ul>
-            </div>
           </div>
         </section>
 
@@ -471,7 +414,6 @@ const handleSubmit = async (saveDraft = false) => {
           </button>
           <button v-else type="button" class="btn btn-ghost" @click="router.back()">{{ MESSAGES.FORM.CANCEL }}</button>
 
-          <button v-if="currentStep === totalSteps" type="button" class="btn btn-ghost" :disabled="isSubmitting" @click="handleSubmit(true)">先存草稿</button>
           <button v-if="currentStep < totalSteps" type="button" class="btn btn-primary btn-large" @click="nextStep">
             {{ MESSAGES.ACTIONS.NEXT }}
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -482,7 +424,7 @@ const handleSubmit = async (saveDraft = false) => {
             <svg v-if="isSubmitting" class="btn-spinner" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 12a9 9 0 1 1-6.219-8.56" />
             </svg>
-            {{ isSubmitting ? MESSAGES.ACTIONS.CREATING : PAGES.CONTRACTS.COMPLETE_SIGN }}
+            {{ isSubmitting ? MESSAGES.ACTIONS.CREATING : '建立合約' }}
           </button>
         </div>
       </form>
@@ -802,42 +744,6 @@ const handleSubmit = async (saveDraft = false) => {
 
 .total-value {
   font-size: 40px;
-}
-
-/* Signature Section */
-.signature-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-}
-
-.signature-notice {
-  font-size: 15px;
-  text-align: center;
-}
-
-/* Contract Terms */
-.contract-terms {
-  padding: var(--space-lg);
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-lg);
-}
-
-.contract-terms h4 {
-  font-size: 14px;
-  font-weight: 600;
-  margin-bottom: var(--space-md);
-}
-
-.contract-terms ul {
-  margin: 0;
-  padding-left: var(--space-lg);
-}
-
-.contract-terms li {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  line-height: 1.8;
 }
 
 /* Submit Error */

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
-import { computed, defineComponent, h, onMounted, watch } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import ContractNew from './new.vue'
 import { MESSAGES, PAGES } from '~/constants'
 import type { Branch } from '~/types/schema'
@@ -38,23 +38,11 @@ vi.stubGlobal('usePlans', () => ({ plans: mockPlans, fetchPlans: mockFetchPlans 
 vi.stubGlobal('useBranches', () => ({ branches: mockBranches, fetchBranches: mockFetchBranches }))
 vi.stubGlobal('useToast', () => toast)
 
-const SIGNATURE = 'data:image/png;base64,signed'
-
-// The page lazy-loads SignaturePad; the stub only has to forward v-model.
-const SignaturePadStub = defineComponent({
-  name: 'SignaturePadStub',
-  props: { modelValue: { type: String, default: '' } },
-  emits: ['update:modelValue'],
-  setup: () => () => h('div', { class: 'signature-pad-stub' })
-})
-
 const dateFormatter = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'long', day: 'numeric' })
 const fmt = (iso: string) => dateFormatter.format(new Date(iso))
 
 async function mountPage() {
-  const wrapper = mount(ContractNew, {
-    global: { stubs: { LazySignaturePad: SignaturePadStub } }
-  })
+  const wrapper = mount(ContractNew)
   await flushPromises()
   return wrapper
 }
@@ -72,9 +60,8 @@ async function fillStep1(w: VueWrapper, planId = 'plan-year') {
   await s.plan.setValue(planId)
 }
 
-async function goToStep3(w: VueWrapper, planId?: string) {
+async function goToStep2(w: VueWrapper, planId?: string) {
   await fillStep1(w, planId)
-  await nextButton(w).trigger('click')
   await nextButton(w).trigger('click')
 }
 
@@ -111,7 +98,7 @@ describe('contracts/new.vue', () => {
 
   describe('initial load', () => {
     it('shows a loading state, fetches members/plans/branches, then shows the form', async () => {
-      const wrapper = mount(ContractNew, { global: { stubs: { LazySignaturePad: SignaturePadStub } } })
+      const wrapper = mount(ContractNew)
       expect(wrapper.find('.loading-container').exists()).toBe(true)
 
       await flushPromises()
@@ -210,8 +197,8 @@ describe('contracts/new.vue', () => {
       await fillStep1(wrapper)
       await nextButton(wrapper).trigger('click')
       await wrapper.find('input[type="number"]').setValue(0)
-      await nextButton(wrapper).trigger('click')
-
+      await wrapper.get('form').trigger('submit')
+      expect(mockCreateContract).not.toHaveBeenCalled()
       expect(errorTexts(wrapper)).toContain(PAGES.CONTRACTS.ERROR_AMOUNT_POSITIVE)
       expect(wrapper.text()).toContain(PAGES.CONTRACTS.CONFIRM_CONTRACT_INFO)
     })
@@ -227,21 +214,24 @@ describe('contracts/new.vue', () => {
     })
   })
 
-  describe('step 3 (sign and submit)', () => {
-    it('refuses to submit without a signature', async () => {
+  describe('create draft', () => {
+    it('validates notes before creation', async () => {
       const wrapper = await mountPage()
-      await goToStep3(wrapper)
-      await wrapper.find('form').trigger('submit')
-      await flushPromises()
-
-      expect(errorTexts(wrapper)).toContain(PAGES.CONTRACTS.ERROR_SIGNATURE_REQUIRED)
+      await goToStep2(wrapper)
+      await wrapper.get('textarea').setValue('備'.repeat(501))
+      await wrapper.get('form').trigger('submit')
+      expect(wrapper.text()).toContain('備註不能超過 500 個字')
       expect(mockCreateContract).not.toHaveBeenCalled()
     })
 
-    it('saves an unsigned draft and opens its detail page', async () => {
+    it('submits once from step two even on double click', async () => {
       const wrapper = await mountPage()
-      await goToStep3(wrapper)
-      await wrapper.findAll('button').find(button => button.text() === '先存草稿')!.trigger('click')
+      await goToStep2(wrapper)
+      expect(wrapper.findAll('.step')).toHaveLength(2)
+      expect(wrapper.get('button[type=submit]').text()).toBe('建立合約')
+      expect(wrapper.text()).not.toMatch(/先存草稿|簽名確認/)
+      const form = wrapper.get('form')
+      await Promise.all([form.trigger('submit'), form.trigger('submit')])
       await flushPromises()
       expect(mockCreateContract).toHaveBeenCalledTimes(1)
       expect(mockSignContract).not.toHaveBeenCalled()
@@ -251,10 +241,7 @@ describe('contracts/new.vue', () => {
     it('posts the backend schema (camelCase, no derived fields) and opens the new DRAFT contract', async () => {
       const wrapper = await mountPage()
       await wrapper.get('#sales-person').setValue('seller')
-      await goToStep3(wrapper, 'plan-year')
-      const [memberPad, representativePad] = wrapper.findAllComponents(SignaturePadStub)
-      memberPad!.vm.$emit('update:modelValue', SIGNATURE)
-      representativePad!.vm.$emit('update:modelValue', `${SIGNATURE}-rep`)
+      await goToStep2(wrapper, 'plan-year')
       await wrapper.find('form').trigger('submit')
       await flushPromises()
 
@@ -269,30 +256,14 @@ describe('contracts/new.vue', () => {
         totalAmount: 30000,
         notes: null
       })
-      // the drawn signature is stored on the new contract (R2 + digital_signature)
-      expect(mockSignContract).toHaveBeenCalledWith('contract-1', SIGNATURE, `${SIGNATURE}-rep`)
+      expect(mockSignContract).not.toHaveBeenCalled()
       expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.CONTRACT_CREATED)
-      expect(mockPush).toHaveBeenCalledWith('/contracts/contract-1')
-    })
-
-    it('still opens the DRAFT, with a warning, when the signature fails to save', async () => {
-      mockSignContract.mockResolvedValue(null)
-      const wrapper = await mountPage()
-      await wrapper.get('#sales-person').setValue('seller')
-      await goToStep3(wrapper, 'plan-year')
-      for (const pad of wrapper.findAllComponents(SignaturePadStub)) pad.vm.$emit('update:modelValue', SIGNATURE)
-      await wrapper.find('form').trigger('submit')
-      await flushPromises()
-
-      expect(toast.success).not.toHaveBeenCalled()
-      expect(toast.warning).toHaveBeenCalledWith(PAGES.CONTRACTS.SIGNATURE_SAVE_FAILED_AFTER_CREATE)
       expect(mockPush).toHaveBeenCalledWith('/contracts/contract-1')
     })
 
     it('sends a camelCase body for a COUNT_BASED plan', async () => {
       const wrapper = await mountPage()
-      await goToStep3(wrapper, 'plan-count')
-      for (const pad of wrapper.findAllComponents(SignaturePadStub)) pad.vm.$emit('update:modelValue', SIGNATURE)
+      await goToStep2(wrapper, 'plan-count')
       await wrapper.find('form').trigger('submit')
       await flushPromises()
 
@@ -305,8 +276,7 @@ describe('contracts/new.vue', () => {
       // createContract resolves null after it has already shown the backend's reason
       mockCreateContract.mockResolvedValue(null)
       const wrapper = await mountPage()
-      await goToStep3(wrapper)
-      for (const pad of wrapper.findAllComponents(SignaturePadStub)) pad.vm.$emit('update:modelValue', SIGNATURE)
+      await goToStep2(wrapper)
       await wrapper.find('form').trigger('submit')
       await flushPromises()
 
