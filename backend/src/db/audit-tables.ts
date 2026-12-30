@@ -25,6 +25,7 @@ export const AUDITED_TABLES: Record<string, TablePolicy> = {
   legacy_contract_documents: { ...viaMember, redact: ['content', 'signature', 'title'] },
   contract_logs: { ...standard, scope: [['contract_id', 'contracts']] },
   payments: standard,
+  ledger_entries: standard,
   attendances: viaEmployee,
   leave_requests: viaEmployee,
   leave_balances: viaEmployee,

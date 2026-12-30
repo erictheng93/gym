@@ -68,6 +68,7 @@ const subject = sql`coalesce(${snapshot('full_name')}, ${snapshot('name')}, ${sn
     when 'contracts' then (select p.full_name || '（' || t.contract_no || '）' from contracts t join members p on p.id=t.member_id
       where t.id=f.resource_id and t.tenant_id=f.tenant_id)
     when 'payments' then (select p.full_name from payments t join members p on p.id=t.member_id where t.id=f.resource_id and t.tenant_id=f.tenant_id)
+    when 'ledger_entries' then coalesce(${snapshot('description')}, (select description from ledger_entries where id=f.resource_id and tenant_id=f.tenant_id))
     when 'bookings' then (select p.full_name from bookings t join members p on p.id=t.member_id where t.id=f.resource_id)
     when 'pt_sessions' then (select p.full_name from pt_sessions t join members p on p.id=t.member_id where t.id=f.resource_id and t.tenant_id=f.tenant_id)
     when 'class_sessions' then (select k.name from class_sessions t join classes k on k.id=t.class_id where t.id=f.resource_id)

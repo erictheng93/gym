@@ -39,6 +39,13 @@ export const PAYMENT_TYPE = ['INCOME', 'REFUND'] as const;
 // gateway confirms (webhook) or FAILED when the checkout expires / cannot be created.
 // Staff-entered payments and refunds are COMPLETED. Only COMPLETED rows count as paid.
 export const PAYMENT_RECORD_STATUS = ['PENDING', 'COMPLETED', 'FAILED', 'VOIDED'] as const;
+// Money outside contracts. Contract receipts and refunds live in payments only.
+export const LEDGER_DIRECTION = ['INCOME', 'EXPENSE'] as const;
+export const LEDGER_STATUS = ['PENDING', 'CONFIRMED', 'VOIDED'] as const;
+export const LEDGER_CATEGORY = {
+  INCOME: ['SINGLE_ENTRY', 'VENUE_RENTAL', 'OTHER_INCOME'],
+  EXPENSE: ['MARKETING', 'SUPPLIES', 'UTILITIES', 'MAINTENANCE', 'OTHER_EXPENSE'],
+} as const;
 export const LEAVE_TYPE = ['ANNUAL', 'SICK', 'PERSONAL', 'MATERNITY', 'BEREAVEMENT', 'OTHER'] as const;
 export const LEAVE_STATUS = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const;
 export const LOG_TYPE = ['PAUSE', 'RESUME', 'EXTEND', 'TRANSFER', 'CANCEL', 'CLASS_USED', 'CLASS_REFUND', 'EXPIRE', 'RENEWAL', 'REVERT'] as const;
@@ -398,6 +405,27 @@ export const payments = pgTable('payments', {
   index('idx_payments_member').on(table.memberId),
   index('idx_payments_branch_date').on(table.branchId, table.paymentDate),
   index('idx_payments_date_type').on(table.paymentDate, table.type),
+]);
+
+export const ledgerEntries = pgTable('ledger_entries', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  direction: varchar('direction', { length: 20 }).notNull().$type<typeof LEDGER_DIRECTION[number]>(),
+  category: varchar('category', { length: 30 }).notNull().$type<typeof LEDGER_CATEGORY[typeof LEDGER_DIRECTION[number]][number]>(),
+  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
+  description: varchar('description', { length: 500 }).notNull(),
+  entryDate: date('entry_date').notNull(),
+  paymentMethod: varchar('payment_method', { length: 20 }).notNull().$type<typeof PAYMENT_METHOD[number]>(),
+  status: varchar('status', { length: 20 }).notNull().default('CONFIRMED').$type<typeof LEDGER_STATUS[number]>(),
+  voidReason: varchar('void_reason', { length: 500 }),
+  createdBy: uuid('created_by').references(() => employees.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }),
+}, (table) => [
+  check('ledger_entries_amount_positive', sql`${table.amount} > 0`),
+  check('ledger_entries_void_reason', sql`(${table.status} = 'VOIDED') = (${table.voidReason} IS NOT NULL)`),
+  index('idx_ledger_entries_branch_date').on(table.branchId, table.entryDate),
 ]);
 
 // =============================================================================

@@ -32,6 +32,7 @@ import ptSessionsRoutes from './routes/pt-sessions.js';
 import bookingsRoutes from './routes/bookings.js';
 import checkInsRoutes from './routes/check-ins.js';
 import paymentsRoutes from './routes/payments.js';
+import ledgerRoutes from './routes/ledger.js';
 import leadsRoutes from './routes/leads.js';
 import campaignsRoutes from './routes/campaigns.js';
 import issueReportsRoutes from './routes/issue-reports.js';
@@ -240,6 +241,7 @@ app.route('/api/check-ins', checkInsRoutes);
 // use('*', requireAuth) would otherwise also match /api/payments/webhook/*
 app.route('/api/payments/webhook', paymentWebhooksRoutes);
 app.route('/api/payments', paymentsRoutes);
+app.route('/api/ledger', ledgerRoutes);
 
 // Marketing routes
 app.route('/api/leads', leadsRoutes);

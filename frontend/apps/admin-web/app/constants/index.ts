@@ -87,6 +87,12 @@ export const STATUS = {
     COMPLETED: '已完成',
     FAILED: '失敗',
   },
+  // Ledger entry (a PENDING entry is not counted in the totals)
+  LEDGER: {
+    PENDING: '待確認',
+    CONFIRMED: '已確認',
+    VOIDED: '已作廢',
+  },
   // General
   ENABLED: '啟用',
   DISABLED: '停用',
@@ -127,6 +133,24 @@ export const LABELS = {
     LINE_PAY: 'LINE Pay',
     BANK_TRANSFER: '匯款',
     OTHER: '其他',
+  },
+  // Ledger: REFUND and CONTRACT_* rows come from contract payments
+  LEDGER_DIRECTION: {
+    INCOME: '收入',
+    EXPENSE: '支出',
+    REFUND: '退款',
+  },
+  LEDGER_CATEGORY: {
+    CONTRACT_PAYMENT: '合約收款',
+    CONTRACT_REFUND: '合約退款',
+    SINGLE_ENTRY: '單次入場',
+    VENUE_RENTAL: '場地租借',
+    OTHER_INCOME: '其他收入',
+    MARKETING: '行銷廣告',
+    SUPPLIES: '耗材採購',
+    UTILITIES: '水電瓦斯',
+    MAINTENANCE: '維修保養',
+    OTHER_EXPENSE: '其他支出',
   },
   // Contract Log Type
   LOG_TYPE: {

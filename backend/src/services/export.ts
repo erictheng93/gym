@@ -321,6 +321,23 @@ export const paymentsColumns: ExportColumn[] = [
   { header: '類型', key: 'type', width: 10 },
 ];
 
+/**
+ * Income and expense export columns
+ */
+export const ledgerColumns: ExportColumn[] = [
+  { header: '日期', key: 'entryDate', width: 12 },
+  { header: '分店', key: 'branchName', width: 15 },
+  { header: '收支', key: 'direction', width: 10 },
+  { header: '分類', key: 'category', width: 12 },
+  { header: '說明', key: 'description', width: 30 },
+  { header: '合約編號', key: 'contractNo', width: 15 },
+  { header: '會員姓名', key: 'memberName', width: 15 },
+  { header: '金額', key: 'amount', width: 12 },
+  { header: '付款方式', key: 'paymentMethod', width: 12 },
+  { header: '狀態', key: 'status', width: 10 },
+  { header: '作廢原因', key: 'voidReason', width: 20 },
+];
+
 // -----------------------------------------------------------------------------
 // Translation Helpers
 // -----------------------------------------------------------------------------
@@ -357,6 +374,26 @@ const PAYMENT_TYPE_MAP: Record<string, string> = {
   REFUND: '退款',
 };
 
+/** Directions, categories and statuses of the ledger; the keys do not overlap. */
+const LEDGER_MAP: Record<string, string> = {
+  INCOME: '收入',
+  EXPENSE: '支出',
+  REFUND: '退款',
+  CONTRACT_PAYMENT: '合約收款',
+  CONTRACT_REFUND: '合約退款',
+  SINGLE_ENTRY: '單次入場',
+  VENUE_RENTAL: '場地租借',
+  OTHER_INCOME: '其他收入',
+  MARKETING: '行銷廣告',
+  SUPPLIES: '耗材採購',
+  UTILITIES: '水電瓦斯',
+  MAINTENANCE: '維修保養',
+  OTHER_EXPENSE: '其他支出',
+  PENDING: '待確認',
+  CONFIRMED: '已確認',
+  VOIDED: '已作廢',
+};
+
 const GENDER_MAP: Record<string, string> = {
   MALE: '男',
   FEMALE: '女',
@@ -382,6 +419,13 @@ export function translatePaymentMethod(method: string | null): string {
  */
 export function translatePaymentType(type: string | null): string {
   return PAYMENT_TYPE_MAP[type || ''] || type || '';
+}
+
+/**
+ * Translate a ledger direction, category or status to Chinese
+ */
+export function translateLedger(value: string): string {
+  return LEDGER_MAP[value] || value;
 }
 
 /**
