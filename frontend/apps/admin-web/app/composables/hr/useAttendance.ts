@@ -421,11 +421,11 @@ export const useAttendance = () => {
     branchId?: string
     year: number
     month: number
-  }): Promise<MonthlyAttendanceStats[]> => {
+  }, force = false): Promise<MonthlyAttendanceStats[]> => {
     const { branchId, year, month } = options
     const key = `${branchId || 'all'}-${year}-${month}`
     const existing = inFlightMonthlyStatsMap.get(key)
-    if (existing) return existing
+    if (existing && !force) return existing
 
     const generation = attendanceGeneration
     const promise = (async () => {
@@ -447,10 +447,10 @@ export const useAttendance = () => {
   /**
    * 取得單一員工月度考勤詳情
    */
-  const fetchEmployeeMonthlyAttendance = async (employeeId: string, year: number, month: number) => {
+  const fetchEmployeeMonthlyAttendance = async (employeeId: string, year: number, month: number, force = false) => {
     const key = `${employeeId}-${year}-${month}`
     const existing = inFlightEmployeeMonthlyMap.get(key)
-    if (existing) return existing
+    if (existing && !force) return existing
 
     const generation = attendanceGeneration
     const promise = (async () => {
@@ -470,7 +470,7 @@ export const useAttendance = () => {
         return result.data
       } catch (error) {
         console.error('Failed to fetch employee monthly attendance:', error)
-        return []
+        throw error // an empty list would read as "no attendance this month"
       } finally {
         if (generation === attendanceGeneration) inFlightEmployeeMonthlyMap.delete(key)
       }

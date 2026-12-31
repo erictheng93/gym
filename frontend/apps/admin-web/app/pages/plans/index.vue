@@ -60,15 +60,21 @@ const confirmDelete = (planId: string) => {
   showDeleteConfirm.value = true
 }
 
+const isDeleting = ref(false)
 const handleDelete = async () => {
-  if (!planToDelete.value) return
+  const id = planToDelete.value
+  if (!id || isDeleting.value) return
+  isDeleting.value = true
   try {
     // deletePlan shows the backend's reason itself when it fails
-    if (await deletePlan(planToDelete.value)) {
+    if (await deletePlan(id)) {
+      // DELETE only deactivates the plan
+      plans.value = plans.value.map(plan => plan.id === id ? { ...plan, isActive: false } : plan)
       useToast().success(MESSAGES.SUCCESS.PLAN_DELETED)
-      await fetchPlans({}, true)
+      void fetchPlans({}, true)
     }
   } finally {
+    isDeleting.value = false
     showDeleteConfirm.value = false
     planToDelete.value = null
   }
@@ -122,7 +128,7 @@ onMounted(() => {
       </div>
     </section>
 
-    <LoadingState v-if="isLoading" :message="MESSAGES.ACTIONS.LOADING" />
+    <LoadingState v-if="isLoading && !plans.length" :message="MESSAGES.ACTIONS.LOADING" />
 
     <div v-else-if="filteredPlans.length === 0" class="card">
       <EmptyState
@@ -134,7 +140,7 @@ onMounted(() => {
       />
     </div>
 
-    <div v-else class="pgrid">
+    <div v-else class="pgrid" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
       <article
         v-for="plan in filteredPlans"
         :key="plan.id"
@@ -179,7 +185,7 @@ onMounted(() => {
       </article>
     </div>
 
-    <AppModal v-model="showDeleteConfirm" max-width="sm">
+    <AppModal v-model="showDeleteConfirm" max-width="sm" :dismissible="!isDeleting">
       <template #header>
         <div class="modal-icon">
           <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -194,8 +200,8 @@ onMounted(() => {
       </div>
 
       <template #footer>
-        <button class="btn btn-tinted-gray" @click="showDeleteConfirm = false">{{ MESSAGES.FORM.CANCEL }}</button>
-        <button class="btn btn-danger" @click="handleDelete">{{ MESSAGES.CONFIRM.CONFIRM_DELETE }}</button>
+        <button class="btn btn-tinted-gray" :disabled="isDeleting" @click="showDeleteConfirm = false">{{ MESSAGES.FORM.CANCEL }}</button>
+        <button class="btn btn-danger" :disabled="isDeleting" @click="handleDelete">{{ isDeleting ? MESSAGES.ACTIONS.PROCESSING : MESSAGES.CONFIRM.CONFIRM_DELETE }}</button>
       </template>
     </AppModal>
   </div>

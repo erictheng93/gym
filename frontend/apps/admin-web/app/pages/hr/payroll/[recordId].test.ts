@@ -108,6 +108,27 @@ describe('hr/payroll/[recordId].vue', () => {
     expect(mockFetchRecord).toHaveBeenCalledWith('rec-1')
   })
 
+  it('disables approval while it is in flight and writes only once', async () => {
+    let finish!: () => void
+    mockApprove.mockReturnValue(new Promise<void>(resolve => { finish = resolve }))
+    const wrapper = await mountPage()
+    await clickButton(wrapper, '核准')
+    const button = wrapper.findAll('button').find(b => b.text() === '核准中…')!
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(record.value!.status).toBe('PENDING')
+    await button.trigger('click')
+    finish()
+    await flushPromises()
+    expect(mockApprove).toHaveBeenCalledTimes(1)
+    expect(record.value!.status).toBe('APPROVED')
+  })
+
+  it('never shows the slip left over from another record', async () => {
+    record.value = { ...makeRecord('PENDING'), id: 'rec-0' }
+    const wrapper = await mountPage()
+    expect(wrapper.text()).not.toContain('張三')
+  })
+
   it('shows the backend error and no success toast when approving fails', async () => {
     mockApprove.mockRejectedValue(new Error('此記錄無法核准'))
     const wrapper = await mountPage()

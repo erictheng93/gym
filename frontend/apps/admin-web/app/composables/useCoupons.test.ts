@@ -91,6 +91,20 @@ describe('useCoupons', () => {
     })
   })
 
+  describe('fetchCoupons reload', () => {
+    it('keeps the rows when the same query fails again', async () => {
+      const rows = [makeCoupon()]
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: rows })
+      mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('HTTP 500'))
+
+      const { fetchCoupons, coupons } = useCoupons()
+      await fetchCoupons({ page: 3 }, true)
+      await fetchCoupons({ page: 3 }, true)
+
+      expect(coupons.value).toEqual(rows)
+    })
+  })
+
   describe('getCoupon', () => {
     it('取得含 stats 的單一優惠券', async () => {
       const coupon = makeCoupon({ stats: { totalUsage: 4, totalDiscount: 1200 } })

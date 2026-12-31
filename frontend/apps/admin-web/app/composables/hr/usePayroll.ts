@@ -133,6 +133,8 @@ const inFlightSingleSalaryRecordMap = new Map<string, Promise<void>>()
 const inFlightPromotionsMap = new Map<string, Promise<void>>()
 // Bumped by every successful payroll/promotion write: a read started before it must not write its result
 let payrollGeneration = 0
+// Only the last record asked for may be written: a slower one for another slip must not replace it
+let latestSalaryRecordId = ''
 
 const SALARY_STATUS_LABELS: Record<SalaryRecord['status'], string> = {
   PENDING: '待審核',
@@ -162,6 +164,9 @@ export const usePayroll = () => {
   const promotions = useState<PromotionRecord[]>('promotion_records', () => [])
   const promotionCount = useState('promotion_count', () => 0)
   const isLoading = useState('payroll_loading', () => false)
+  // Which query the rows on screen answer: a failed reload of the same query keeps them
+  const salaryRecordsKey = useState('salary_records_key', () => '')
+  const promotionsKey = useState('promotion_records_key', () => '')
   const isPromotionLoading = useState('promotion_loading', () => false)
   const totalCount = useState('payroll_total', () => 0)
 
@@ -199,14 +204,17 @@ export const usePayroll = () => {
         if (!isCurrent()) return // superseded by a newer filter or a write
         salaryRecords.value = response.data || []
         totalCount.value = Number(response.meta?.total ?? salaryRecords.value.length)
+        salaryRecordsKey.value = key
       } catch (error) {
         if (!isCurrent()) return
         handleError(error, {
           context: 'usePayroll.fetchSalaryRecords',
           customMessage: apiErrorMessage(error, '取得薪資紀錄失敗')
         })
-        salaryRecords.value = []
-        totalCount.value = 0
+        if (salaryRecordsKey.value !== key) {
+          salaryRecords.value = []
+          totalCount.value = 0
+        }
       } finally {
         if (isCurrent()) isLoading.value = false
       }
@@ -217,6 +225,7 @@ export const usePayroll = () => {
    * Fetch single salary record
    */
   const fetchSalaryRecord = async (id: string) => {
+    latestSalaryRecordId = id
     const existing = inFlightSingleSalaryRecordMap.get(id)
     if (existing) return existing
 
@@ -225,18 +234,18 @@ export const usePayroll = () => {
       isLoading.value = true
       try {
         const response = await apiFetch<SalaryRecord>(`/payroll/salary-records/${id}`)
-        if (generation !== payrollGeneration) return // started before a write: stale
+        if (generation !== payrollGeneration || id !== latestSalaryRecordId) return // stale
         currentSalaryRecord.value = response.data ?? null
       } catch (error) {
-        if (generation !== payrollGeneration) return
+        if (generation !== payrollGeneration || id !== latestSalaryRecordId) return
         handleError(error, {
           context: 'usePayroll.fetchSalaryRecord',
           customMessage: apiErrorMessage(error, '取得薪資詳情失敗')
         })
-        currentSalaryRecord.value = null
+        if (currentSalaryRecord.value?.id !== id) currentSalaryRecord.value = null
       } finally {
         if (generation === payrollGeneration) {
-          isLoading.value = false
+          if (id === latestSalaryRecordId) isLoading.value = false
           inFlightSingleSalaryRecordMap.delete(id)
         }
       }
@@ -369,14 +378,17 @@ export const usePayroll = () => {
         if (generation !== payrollGeneration) return // started before a write: stale
         promotions.value = response.data || []
         promotionCount.value = Number(response.meta?.total ?? promotions.value.length)
+        promotionsKey.value = key
       } catch (error) {
         if (generation !== payrollGeneration) return
         handleError(error, {
           context: 'usePayroll.fetchPromotions',
           customMessage: apiErrorMessage(error, '取得異動紀錄失敗')
         })
-        promotions.value = []
-        promotionCount.value = 0
+        if (promotionsKey.value !== key) {
+          promotions.value = []
+          promotionCount.value = 0
+        }
       } finally {
         if (generation === payrollGeneration) {
           isPromotionLoading.value = false

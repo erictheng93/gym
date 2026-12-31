@@ -99,6 +99,8 @@ export const useEmployees = () => {
   const employees = useState<EmployeeListItem[]>('employees', () => [])
   const isLoading = useState('employees_loading', () => false)
   const totalCount = useState('employees_total', () => 0)
+  // which query the rows answer: a failed reload of the same query keeps them
+  const employeesKey = useState('employees_key', () => '')
   const allEmployeesCache = useState<Record<string, { data: ApiEmployee[]; fetchedAt: number }>>('all_employees_cache', () => ({}))
 
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
@@ -132,14 +134,17 @@ export const useEmployees = () => {
 
         employees.value = (response.data || []) as EmployeeListItem[]
         totalCount.value = Number(response.meta?.total ?? employees.value.length)
+        employeesKey.value = key
       } catch (error) {
         if (!isCurrent()) return
         handleError(error, {
           context: 'useEmployees.fetchEmployees',
           customMessage: MESSAGES.ERRORS.EMPLOYEE_FETCH_FAILED
         })
-        employees.value = []
-        totalCount.value = 0
+        if (employeesKey.value !== key) {
+          employees.value = []
+          totalCount.value = 0
+        }
       } finally {
         if (isCurrent()) isLoading.value = false
       }

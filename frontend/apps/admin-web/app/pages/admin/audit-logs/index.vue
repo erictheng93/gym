@@ -41,7 +41,6 @@ async function load(more = false) {
   const request = ++listRequest
   if (!more) {
     applied = Object.fromEntries(Object.entries(filters).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]))
-    rows.value = []
     cursor.value = null
   }
   loading.value = true
@@ -52,7 +51,10 @@ async function load(more = false) {
     rows.value = more ? [...rows.value, ...result.data] : result.data
     cursor.value = result.nextCursor
   } catch (e) {
-    if (request === listRequest) listError.value = errorBody(e)?.error ?? '操作紀錄載入失敗'
+    if (request !== listRequest) return
+    listError.value = errorBody(e)?.error ?? '操作紀錄載入失敗'
+    // Rows of the previous query must not pose as this one
+    if (!more) rows.value = []
   } finally {
     if (request === listRequest) loading.value = false
   }
@@ -135,7 +137,7 @@ onMounted(async () => {
         <button v-if="filters.resourceId" type="button" class="btn btn-secondary btn-small" title="移除篩選" @click="unpick('resourceId')">資料：{{ picked.resourceId }}<span aria-hidden="true">✕</span></button>
       </div>
     </form>
-    <div class="table-card records">
+    <div class="table-card records" :class="{ 'is-refreshing': loading && rows.length }" :aria-busy="loading">
       <table v-if="rows.length" class="table">
         <thead><tr><th>時間</th><th>操作人</th><th>動作</th><th>狀態</th></tr></thead>
         <tbody>
@@ -151,7 +153,7 @@ onMounted(async () => {
         </tbody>
       </table>
       <p v-if="listError" class="empty-state" role="alert">{{ listError }}</p>
-      <p v-else-if="loading" class="empty-state" role="status">載入中…</p>
+      <p v-else-if="loading && !rows.length" class="empty-state" role="status">載入中…</p>
       <p v-else-if="!rows.length" class="empty-state">沒有符合條件的操作紀錄</p>
       <div v-if="cursor" class="more"><button class="btn btn-secondary" :disabled="loading" @click="load(true)">載入更多</button></div>
     </div>
@@ -197,7 +199,7 @@ onMounted(async () => {
       </template>
       <label class="field"><span class="field__label">還原原因</span><textarea v-model="reason" class="textarea" required maxlength="500" rows="3" /></label>
       <div v-if="submitError" role="alert">{{ submitError }}<ul v-if="conflicts.length"><li v-for="(c, i) in conflicts" :key="i">{{ conflictText(c) }}</li></ul></div>
-      <template #footer><button class="btn" :disabled="saving" @click="confirming = false">取消</button><button class="btn btn-primary" :disabled="saving || !reason.trim() || reason.trim().length > 500" @click="submit">確認還原</button></template>
+      <template #footer><button class="btn" :disabled="saving" @click="confirming = false">取消</button><button class="btn btn-primary" :disabled="saving || !reason.trim() || reason.trim().length > 500" @click="submit">{{ saving ? '還原中…' : '確認還原' }}</button></template>
     </AppModal>
   </div>
 </template>

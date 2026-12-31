@@ -21,6 +21,11 @@ describe('BranchComparison', () => {
 
     expect(wrapper.emitted('save-target')).toEqual([['b1', 50000]])
   })
+  it('reopens the editor with a rejected amount', async () => {
+    const wrapper = mount(BranchComparison, { props: { kpis, canEditTargets: true } })
+    await wrapper.setProps({ failedTarget: { branchId: 'b1', amount: 70000 } })
+    expect((wrapper.find('input').element as HTMLInputElement).value).toBe('70000')
+  })
   it('offers no target editing without the permission', () => {
     const wrapper = mount(BranchComparison, { props: { kpis } })
     expect(wrapper.text()).toContain('未設定')

@@ -111,6 +111,8 @@ export const usePayments = () => {
   const payments = useState<Payment[]>('payments', () => [])
   const isLoading = useState('payments_loading', () => false)
   const totalCount = useState('payments_total', () => 0)
+  /** Filters of the rows in state: a failed reload of the same ones keeps them */
+  const shownKey = useState('payments_shown_key', () => '')
 
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidatePaymentReads = () => {
@@ -123,6 +125,8 @@ export const usePayments = () => {
 
   const fetchPayments = async (filters: PaymentListFilters = {}, force = false) => {
     const key = JSON.stringify(filters)
+    // A forced reload wants fresh totals too, not the reply of a request sent before the write
+    if (force) inFlightPaymentStatsMap.clear()
     isLoading.value = true
     return listRequests.run(key, force, async (isCurrent) => {
       const { page = 1, limit = 20, ...rest } = filters
@@ -135,12 +139,14 @@ export const usePayments = () => {
 
         payments.value = (response.data || []).map(normalizePayment)
         totalCount.value = toNumber(response.meta?.total)
+        shownKey.value = key
       } catch (error) {
         if (!isCurrent()) return
         handleError(error, {
           context: 'usePayments.fetchPayments',
           customMessage: MESSAGES.ERRORS.PAYMENT_FETCH_FAILED
         })
+        if (shownKey.value === key) return
         payments.value = []
         totalCount.value = 0
       } finally {

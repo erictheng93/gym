@@ -106,6 +106,7 @@ const handleRowClick = (record: typeof salaryRecords.value[0]) => {
 }
 
 // Batch approval
+const isBatchApproving = ref(false)
 const handleBatchApprove = async () => {
   if (selectedIds.value.length === 0) {
     toast.warning('請先選擇要核准的薪資紀錄')
@@ -119,11 +120,13 @@ const handleBatchApprove = async () => {
     confirmVariant: 'primary'
   })
 
-  if (!confirmed) return
+  if (!confirmed || isBatchApproving.value) return
 
+  isBatchApproving.value = true
   try {
-    const requested = selectedIds.value.length
-    const { approved_count, skipped } = await batchApproveSalary(selectedIds.value)
+    const ids = [...selectedIds.value]
+    const requested = ids.length
+    const { approved_count, skipped } = await batchApproveSalary(ids)
     if (skipped.length > 0) {
       const details = skipped.map(s => `${s.employee_name}（${s.period}）${s.reason}`).join('；')
       toast.warning(`已核准 ${approved_count} 筆；以下 ${skipped.length} 筆未核准：${details}`)
@@ -134,10 +137,12 @@ const handleBatchApprove = async () => {
     } else {
       toast.success(`已核准 ${approved_count} 筆薪資紀錄`)
     }
-    selectedIds.value = []
-    await Promise.all([loadRecords(), loadStats()])
+    selectedIds.value = selectedIds.value.filter(id => !ids.includes(id))
+    void Promise.all([loadRecords(), loadStats()])
   } catch (error) {
     toast.error(apiErrorMessage(error, '批量核准失敗'))
+  } finally {
+    isBatchApproving.value = false
   }
 }
 
@@ -146,15 +151,20 @@ const { apiFetch } = useFetch()
 // shortcut: limit 1000 (one period+branch fits), no server-side summary; upgrade when a period can exceed 1000 records or the API gains a summary endpoint
 const statRows = ref<{ status: string, net_salary?: number | null }[]>([])
 const statRequests = createLatestListRequest<string>()
+let statParams = ''
 const loadStats = async () => {
   if (!canViewPayroll.value) return
   const params = { period: selectedPeriod.value || undefined, branch_id: selectedBranch.value || undefined, limit: 1000, offset: 0 }
   await statRequests.run(JSON.stringify(params), true, async (isCurrent) => {
     try {
       const res = await apiFetch<typeof statRows.value>('/payroll/salary-records', { params }) as unknown as { data?: typeof statRows.value }
-      if (isCurrent()) statRows.value = res.data || []
+      if (isCurrent()) {
+        statRows.value = res.data || []
+        statParams = JSON.stringify(params)
+      }
     } catch {
-      if (isCurrent()) statRows.value = salaryRecords.value
+      // a failed reload of the same filter keeps the totals on screen
+      if (isCurrent() && statParams !== JSON.stringify(params)) statRows.value = salaryRecords.value
     }
   })
 }
@@ -286,7 +296,9 @@ const periodLabel = computed(() => periodOptions.value.find(o => o.value === sel
         <div class="grow" />
         <span v-if="canWritePayroll && selectedIds.length > 0" class="batch">
           已選 {{ selectedIds.length }} 筆
-          <button class="btn btn-primary btn-small" @click="handleBatchApprove">批量核准 ({{ selectedIds.length }})</button>
+          <button class="btn btn-primary btn-small" :disabled="isBatchApproving" @click="handleBatchApprove">
+            {{ isBatchApproving ? '核准中…' : `批量核准 (${selectedIds.length})` }}
+          </button>
         </span>
       </div>
 

@@ -203,7 +203,7 @@ const saveEdit = async () => {
     if (result.success) {
       useToast().success('租戶資訊已更新')
       isEditing.value = false
-      await fetchTenantDetails()
+      tenant.value = { ...tenant.value, ...result.tenant }
     } else {
       useToast().error(result.message || '更新失敗')
     }
@@ -245,7 +245,7 @@ const changeStatus = async () => {
     if (result.success) {
       useToast().success('租戶狀態已更新')
       showStatusDialog.value = false
-      await fetchTenantDetails()
+      tenant.value = { ...tenant.value, ...result.tenant }
     } else {
       useToast().error(result.message || '狀態更新失敗')
     }

@@ -153,49 +153,80 @@ const handleRowClick = (lead: typeof leads.value[0]) => {
 }
 
 // Batch action handlers
+const assigningIds = new Set<string>()
+const isDeletingBatch = ref(false)
+
 const handleBatchAssign = async (employeeId: string) => {
-  if (selectedIds.value.length === 0) return
+  const chosen = [...selectedIds.value]
+  if (chosen.length === 0) return
 
   const confirmed = await confirm({
     title: '批量指派',
-    message: `確定要將 ${selectedIds.value.length} 筆潛在客戶指派給此業務嗎？`,
+    message: `確定要將 ${chosen.length} 筆潛在客戶指派給此業務嗎？`,
     confirmText: '確定指派',
     confirmVariant: 'primary'
   })
+  showAssignModal.value = false
 
   if (!confirmed) return
 
+  const ids = chosen.filter(id => !assigningIds.has(id))
+  if (ids.length === 0) return
+  const employee = employees.value.find(e => e.id === employeeId)
+  const previous = new Map<string, Pick<typeof leads.value[number], 'assignedToId' | 'assignedTo'>>()
+  for (const row of leads.value) {
+    if (!ids.includes(row.id)) continue
+    previous.set(row.id, { assignedToId: row.assignedToId, assignedTo: row.assignedTo })
+    row.assignedToId = employeeId
+    if (employee) row.assignedTo = { id: employeeId, fullName: employee.fullName }
+  }
+  ids.forEach(id => assigningIds.add(id))
+  selectedIds.value = selectedIds.value.filter(id => !ids.includes(id))
+
   // assignLead shows the backend's reason itself and resolves null on failure
-  const results = await Promise.all(
-    selectedIds.value.map(id => assignLead(id, employeeId))
-  )
-  const succeeded = results.filter(Boolean).length
-  const failed = results.length - succeeded
+  const results = await Promise.all(ids.map(id => assignLead(id, employeeId)))
+  ids.forEach(id => assigningIds.delete(id))
+  const failedIds = ids.filter((_, i) => !results[i])
+  for (const id of failedIds) {
+    const row = leads.value.find(lead => lead.id === id)
+    const before = previous.get(id)
+    if (!row || !before || row.assignedToId !== employeeId) continue
+    Object.assign(row, before)
+    if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id]
+  }
+  const succeeded = ids.length - failedIds.length
   if (succeeded > 0) toast.success(`成功指派 ${succeeded} 筆潛在客戶`)
-  if (failed > 0) toast.error(`${failed} 筆潛在客戶指派失敗`)
-  selectedIds.value = []
-  await loadLeads()
+  if (failedIds.length > 0) toast.error(`${failedIds.length} 筆潛在客戶指派失敗`)
+  // A reload while another assignment is in flight would show its old values
+  if (assigningIds.size === 0) await loadLeads()
 }
 
 const handleBatchDelete = async () => {
-  if (selectedIds.value.length === 0) return
+  const ids = [...selectedIds.value]
+  if (ids.length === 0 || isDeletingBatch.value) return
 
   const confirmed = await confirm({
     title: '批量刪除',
-    message: `確定要刪除 ${selectedIds.value.length} 筆潛在客戶嗎？此操作無法復原。`,
+    message: `確定要刪除 ${ids.length} 筆潛在客戶嗎？此操作無法復原。`,
     confirmText: '確定刪除',
     confirmVariant: 'danger'
   })
 
-  if (!confirmed) return
+  if (!confirmed || isDeletingBatch.value) return
 
-  // deleteLead shows the backend's reason itself and resolves false on failure
-  const results = await Promise.all(selectedIds.value.map(id => deleteLead(id)))
+  isDeletingBatch.value = true
+  let results: boolean[]
+  try {
+    // deleteLead shows the backend's reason itself and resolves false on failure
+    results = await Promise.all(ids.map(id => deleteLead(id)))
+  } finally {
+    isDeletingBatch.value = false
+  }
   const succeeded = results.filter(Boolean).length
   const failed = results.length - succeeded
   if (succeeded > 0) toast.success(`成功刪除 ${succeeded} 筆潛在客戶`)
   if (failed > 0) toast.error(`${failed} 筆潛在客戶刪除失敗`)
-  selectedIds.value = []
+  selectedIds.value = selectedIds.value.filter(id => !ids.includes(id))
   await loadLeads()
 }
 
@@ -235,7 +266,6 @@ const confirmAssign = async () => {
     return
   }
   await handleBatchAssign(assignEmployeeId.value)
-  showAssignModal.value = false
 }
 </script>
 
@@ -328,8 +358,10 @@ const confirmAssign = async () => {
           <span>已選擇 <b>{{ count }}</b> 項</span>
           <button type="button" class="ghost" @click="selectedIds = []">清除選擇</button>
           <button v-if="isStoreManager" type="button" @click="handleExport(true)">匯出</button>
-          <button v-if="canSelectAssignee" type="button" @click="openAssignModal">指派</button>
-          <button v-if="isStoreManager" type="button" class="danger" @click="handleBatchDelete">刪除</button>
+          <button v-if="canSelectAssignee" type="button" :disabled="isDeletingBatch" @click="openAssignModal">指派</button>
+          <button v-if="isStoreManager" type="button" class="danger" :disabled="isDeletingBatch" @click="handleBatchDelete">
+            {{ isDeletingBatch ? '刪除中...' : '刪除' }}
+          </button>
         </div>
       </template>
 
@@ -482,6 +514,7 @@ const confirmAssign = async () => {
   font: 600 var(--fs-footnote) / 1 var(--font-body);
   cursor: pointer;
 }
+.batch-toolbar button:disabled { opacity: .55; cursor: default; }
 .batch-toolbar button.ghost { background: transparent; color: rgba(255, 255, 255, 0.72); }
 .batch-toolbar button.danger { background: rgba(255, 69, 58, 0.22); color: #ff8a82; }
 

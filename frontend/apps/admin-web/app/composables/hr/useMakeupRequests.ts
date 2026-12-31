@@ -5,6 +5,7 @@
 
 import { useFetch } from '~/composables/core/useFetch'
 import { createLatestListRequest } from '~/utils/latest-list-request'
+import { apiErrorMessage } from '~/utils/api-error'
 import type { MakeupRequest, MakeupApprovalLog } from '~/types/schema'
 
 const listRequests = createLatestListRequest<string>()
@@ -21,6 +22,7 @@ export const useMakeupRequests = () => {
 
   const makeupRequests = useState<MakeupRequest[]>('hr_makeup_requests', () => [])
   const pendingMakeupApprovals = useState<MakeupRequest[]>('hr_pending_makeup_approvals', () => [])
+  const isPendingMakeupFailed = useState('hr_pending_makeup_failed', () => false)
   const isMakeupLoading = useState('hr_makeup_loading', () => false)
   const makeupTotalCount = useState('hr_makeup_total', () => 0)
 
@@ -94,9 +96,12 @@ export const useMakeupRequests = () => {
         })
         if (generation !== makeupGeneration) return // started before a write: stale
         pendingMakeupApprovals.value = result.data
+        isPendingMakeupFailed.value = false
       } catch (error) {
         if (generation !== makeupGeneration) return
         console.error('Failed to fetch pending makeup approvals:', error)
+        isPendingMakeupFailed.value = true
+        useToast().error(apiErrorMessage(error, '載入待審核申請失敗'))
       } finally {
         if (generation === makeupGeneration) inFlightPendingMakeupApprovalsMap.delete(supervisorId)
       }
@@ -184,6 +189,7 @@ export const useMakeupRequests = () => {
     // State
     makeupRequests,
     pendingMakeupApprovals,
+    isPendingMakeupFailed,
     isMakeupLoading,
     makeupTotalCount,
     // Query

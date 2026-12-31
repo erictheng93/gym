@@ -47,4 +47,27 @@ describe('classes/[classId]/index.vue weekly schedule changes', () => {
     expect(wrapper.find('.changes').exists()).toBe(false)
     expect(wrapper.find('[aria-live="polite"]').exists()).toBe(true)
   })
+
+  it('locks only the pressed slot and keeps the class and sessions when the reload fails', async () => {
+    const row = { id: 's1', sessionDate: '2027-01-04', startTime: '07:00:00', endTime: '08:00:00', sessionStatus: 'SCHEDULED', maxCapacity: 20 }
+    const second = { ...slot, id: 'sl2', dayOfWeek: 2, status: 'active' }
+    const getClass = vi.fn().mockResolvedValueOnce({ ...detail, schedules: [{ ...slot, status: 'active' }, second] }).mockResolvedValue(null)
+    const sessions = vi.fn().mockResolvedValueOnce([row]).mockResolvedValue(null)
+    let resolve!: (value: unknown) => void
+    const save = vi.fn(() => new Promise(done => { resolve = done }))
+    vi.stubGlobal('useClasses', () => ({ fetchInstructors, getClass, fetchSessions: sessions, saveSchedule: save, saveSessions: vi.fn() }))
+    const wrapper = mount(ClassDetailPage, { global: { stubs: { NuxtLink: true, AppBadge: true, BookSessionPanel: true } } })
+    await flushPromises()
+    const toggles = () => wrapper.findAll<HTMLButtonElement>('.block button:last-child')
+
+    await toggles()[0]!.trigger('click')
+    expect(toggles()[0]!.text()).toBe('處理中…')
+    expect(toggles()[1]!.element.disabled).toBe(false)
+
+    resolve({ ok: true, data: { kept: [], skipped: [], cancelled: [] } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('晨間瑜珈')
+    expect(toggles()[0]!.text()).toBe('啟用')
+    expect(wrapper.findAll('.sess .list-row')).toHaveLength(1)
+  })
 })

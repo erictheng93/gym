@@ -30,18 +30,24 @@ const pages = ref(1)
 const loading = ref(true)
 const error = ref('')
 let queryVersion = 0
+let loadedQuery = ''
 async function load() {
   const version = ++queryVersion
+  const query = JSON.stringify([filters, page.value])
   loading.value = true
   error.value = ''
   try {
     const result = await list({ ...filters, page: page.value })
     if (version !== queryVersion) return
     rows.value = result.data ?? []
+    loadedQuery = query
     pages.value = Math.max(1, result.pagination?.totalPages ?? 1)
     if (page.value > pages.value) page.value = pages.value
   } catch (e) {
-    if (version === queryVersion) error.value = e instanceof Error ? e.message : '載入教練課失敗'
+    if (version !== queryVersion) return
+    error.value = e instanceof Error ? e.message : '載入教練課失敗'
+    // Rows of another filter or page must not pose as this one
+    if (query !== loadedQuery) rows.value = []
   } finally {
     if (version === queryVersion) loading.value = false
   }
@@ -154,7 +160,9 @@ async function confirmCancel() {
     const count = res?.data?.dates?.length ?? 1
     toast.success(needsPreview.value ? `已取消 ${count} 堂預約` : '已取消預約')
     closeCancelModal()
-    await load()
+    const row = rows.value.find(item => item.id === target.id)
+    if (row) row.status = 'CANCELLED'
+    load()
   } catch (e) {
     toast.error((e as { data?: { error?: string } }).data?.error || (e instanceof Error ? e.message : '取消失敗'))
   } finally {
@@ -172,10 +180,10 @@ async function confirmCancel() {
       <label>分店<select v-model="filters.branchId"><option value="">全部分店</option><option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option></select></label>
       <label>狀態<select v-model="filters.status"><option value="">全部狀態</option><option v-for="(label, status) in labels" :key="status" :value="status">{{ label }}</option></select></label>
     </div>
-    <p v-if="loading" role="status">載入中…</p>
-    <p v-else-if="error" role="alert">{{ error }} <button class="btn" @click="load">重試</button></p>
-    <p v-else-if="!rows.length" class="empty-state">沒有符合條件的教練課</p>
-    <div v-else class="card table-wrap">
+    <p v-if="error" role="alert">{{ error }} <button class="btn" @click="load">重試</button></p>
+    <p v-if="loading && !rows.length" role="status">載入中…</p>
+    <p v-else-if="!rows.length && !error" class="empty-state">沒有符合條件的教練課</p>
+    <div v-else-if="rows.length" class="card table-wrap" :class="{ 'is-refreshing': loading }" :aria-busy="loading">
       <table>
         <thead><tr><th>日期與時間</th><th>分店</th><th>教練</th><th>會員</th><th>狀態</th><th v-if="isManager">操作</th></tr></thead>
         <tbody>

@@ -568,6 +568,23 @@ describe('useDashboard', () => {
       expect(result).toBe(false)
       expect(mockHandleError).toHaveBeenCalled()
     })
+
+    it('shows the new target at once and restores the old one on failure', async () => {
+      const row = { id: 't1', branch_id: 'branch-1', branch_name: '台北店', year: 2024, month: 1, target_amount: 1000, actual_amount: 500, achievement_percent: 50 }
+      let finish!: (value: unknown) => void
+      mockFetch
+        .mockResolvedValueOnce(createMockResponse({ targets: [row] }))
+        .mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      const { fetchRevenueTargets, setRevenueTarget, revenueTargets } = useDashboard()
+      await fetchRevenueTargets(2024, undefined, 1)
+
+      const saving = setRevenueTarget('branch-1', 2024, 1, 2000)
+      expect(revenueTargets.value[0]).toMatchObject({ target_amount: 2000, achievement_percent: 25 })
+
+      finish(createMockResponse({}, false, 500))
+      await saving
+      expect(revenueTargets.value).toEqual([row])
+    })
   })
 
   // ============================================

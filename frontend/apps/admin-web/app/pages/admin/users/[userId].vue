@@ -33,7 +33,10 @@ const minimum = computed(() => tenantInfo.value?.settings?.system?.securitySetti
 onMounted(() => fetchTenantInfo())
 const { confirm } = useConfirm()
 const toast = useToast()
-const { fetchUser, updateUser, deleteUser, resetPassword, fetchAvailableEmployees, isLoading } = useUsers()
+const { fetchUser, updateUser, deleteUser, resetPassword, fetchAvailableEmployees } = useUsers()
+const isSaving = ref(false)
+const isDeleting = ref(false)
+const isResetting = ref(false)
 
 const userId = computed(() => route.params.userId as string)
 
@@ -118,18 +121,31 @@ const validate = () => {
 
 // Submit
 const handleSubmit = async () => {
-  if (isLoading.value) return
+  if (isSaving.value || isDeleting.value) return
   if (!validate()) return
 
-  const result = await updateUser(userId.value, {
-    email: formData.value.email,
-    role: formData.value.role,
-    isActive: formData.value.isActive,
-    employeeId: formData.value.employeeId || null
-  })
+  isSaving.value = true
+  try {
+    const result = await updateUser(userId.value, {
+      email: formData.value.email,
+      role: formData.value.role,
+      isActive: formData.value.isActive,
+      employeeId: formData.value.employeeId || null
+    })
 
-  if (result.success) {
-    await loadUser() // Refresh data
+    if (result.success && result.data) {
+      // PATCH returns the account columns only, so the employee comes from the option list
+      const { employeeId } = result.data
+      user.value = {
+        ...user.value,
+        ...result.data,
+        employee: result.data.employee ?? (employeeId === user.value.employeeId
+          ? user.value.employee
+          : availableEmployees.value.find(e => e.id === employeeId) ?? null)
+      }
+    }
+  } finally {
+    isSaving.value = false
   }
 }
 
@@ -142,10 +158,15 @@ const handleDelete = async () => {
     confirmVariant: 'error'
   })
 
-  if (confirmed) {
-    const result = await deleteUser(userId.value)
-    if (result.success) {
-      router.push('/admin/users')
+  if (confirmed && !isDeleting.value) {
+    isDeleting.value = true
+    try {
+      const result = await deleteUser(userId.value)
+      if (result.success) {
+        await router.push('/admin/users')
+      }
+    } finally {
+      isDeleting.value = false
     }
   }
 }
@@ -171,14 +192,19 @@ const validatePassword = () => {
 }
 
 const handleResetPassword = async () => {
-  if (isLoading.value) return
+  if (isResetting.value) return
   if (!validatePassword()) return
 
-  const result = await resetPassword(userId.value, newPassword.value)
-  if (result.success) {
-    showPasswordModal.value = false
-    newPassword.value = ''
-    confirmNewPassword.value = ''
+  isResetting.value = true
+  try {
+    const result = await resetPassword(userId.value, newPassword.value)
+    if (result.success) {
+      showPasswordModal.value = false
+      newPassword.value = ''
+      confirmNewPassword.value = ''
+    }
+  } finally {
+    isResetting.value = false
   }
 }
 
@@ -240,9 +266,9 @@ onMounted(async () => {
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
                 重設密碼
               </button>
-              <button type="button" class="btn btn-danger" @click="handleDelete">
+              <button type="button" class="btn btn-danger" :disabled="isDeleting || isSaving" @click="handleDelete">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6" /></svg>
-                刪除使用者
+                {{ isDeleting ? '刪除中…' : '刪除使用者' }}
               </button>
             </div>
           </div>
@@ -304,8 +330,8 @@ onMounted(async () => {
 
           <div class="form-actions">
             <NuxtLink to="/admin/users" class="btn btn-tinted-gray">取消</NuxtLink>
-            <button type="submit" class="btn btn-primary" :disabled="isLoading">
-              {{ isLoading ? '儲存中...' : '儲存變更' }}
+            <button type="submit" class="btn btn-primary" :disabled="isSaving || isDeleting">
+              {{ isSaving ? '儲存中...' : '儲存變更' }}
             </button>
           </div>
         </form>
@@ -330,8 +356,8 @@ onMounted(async () => {
           </div>
           <div class="pw-actions">
             <button type="button" class="btn btn-tinted-gray" @click="showPasswordModal = false">取消</button>
-            <button type="button" class="btn btn-primary" :disabled="isLoading" @click="handleResetPassword">
-              {{ isLoading ? '處理中...' : '重設密碼' }}
+            <button type="button" class="btn btn-primary" :disabled="isResetting" @click="handleResetPassword">
+              {{ isResetting ? '處理中...' : '重設密碼' }}
             </button>
           </div>
         </div>

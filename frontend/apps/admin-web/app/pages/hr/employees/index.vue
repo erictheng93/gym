@@ -140,7 +140,7 @@ const statusClass = (status: string) => ({ ACTIVE: 'badge-success', LEAVE: 'badg
           </div>
         </div>
 
-        <div v-if="isLoading" class="skeleton-list" aria-busy="true">
+        <div v-if="isLoading && employees.length === 0" class="skeleton-list" aria-busy="true">
           <div v-for="n in 5" :key="n" class="skeleton skeleton-row" />
         </div>
         <div v-else-if="employees.length === 0" class="empty-state">
@@ -148,7 +148,7 @@ const statusClass = (status: string) => ({ ACTIVE: 'badge-success', LEAVE: 'badg
           <p class="empty-state__desc">新增第一位員工開始使用系統</p>
           <NuxtLink to="/hr/employees/new" class="btn btn-primary">新增員工</NuxtLink>
         </div>
-        <table v-else class="table">
+        <table v-else class="table" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
           <thead>
             <tr>
               <th>員工</th>

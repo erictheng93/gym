@@ -73,9 +73,13 @@ const parseOffsets = (input: string) => input.split(/[,，]/).map(value => Numbe
 const handleSave = async () => {
   if (!canSave.value || !settingsLoaded.value || isSaving.value) return
   isSaving.value = true
+  let commissionSaved = false
   try {
     if (limited.value) {
-      if (mayEdit('settings')) await apiFetch('/tenant/commission', { method: 'PATCH', body: { commissionPercent: payrollSettings.commissionPercent } })
+      if (mayEdit('settings')) {
+        await apiFetch('/tenant/commission', { method: 'PATCH', body: { commissionPercent: payrollSettings.commissionPercent } })
+        commissionSaved = true
+      }
       if (mayEdit('support')) await apiFetch('/tenant/support', { method: 'PATCH', body: { ...supportSettings } })
       toast.success('設定已儲存')
       return
@@ -88,10 +92,11 @@ const handleSave = async () => {
       } } }
     })
     if (data?.settings?.system) Object.assign(payrollSettings, data.settings.system.payrollSettings)
-    await fetchTenantInfo(true)
+    fetchTenantInfo(true)
     toast.success('設定已儲存')
   } catch (error) {
-    toast.error(error instanceof Error ? error.message : '儲存失敗，請檢查輸入值')
+    const reason = error instanceof Error ? error.message : '儲存失敗，請檢查輸入值'
+    toast.error(commissionSaved ? `佣金比例已儲存，但客服資訊儲存失敗：${reason}` : reason)
   } finally {
     isSaving.value = false
   }

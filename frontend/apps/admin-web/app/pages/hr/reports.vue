@@ -49,15 +49,21 @@ async function savePunch() {
   savingPunch.value = true
   const id = editingPunch.value
   try {
-    await apiFetch(`/attendances/${id}`, { method: 'PATCH', body: { corrected_check_out: correctedEnd.value + ':00+08:00' } })
+    const { data } = await apiFetch<Record<string, unknown>>(`/attendances/${id}`, { method: 'PATCH', body: { corrected_check_out: correctedEnd.value + ':00+08:00' } })
+    const row = employeeAttendances.value.find(att => att.id === id)
+    if (row && data) {
+      for (const key of ['check_out', 'work_hours', 'overtime_hours', 'early_leave_minutes', 'attendance_status'] as const) {
+        if (data[key] !== undefined) Object.assign(row, { [key]: data[key] })
+      }
+    }
     editingPunch.value = ''
-    // reload the detail only if it still shows the employee that was corrected
-    await Promise.all([
-      selectedEmployee.value?.id === employee.id && viewDetail({ employeeId: employee.id, employeeName: employee.name }),
-      loadStats()
-    ])
     toast.success('下班時間已更正，可重新產生待核准薪資')
-    if (!editingPunch.value) focusEdit(id)
+    focusEdit(id)
+    // reload behind the rows; the detail only if it is still open on the corrected employee
+    if (showDetailModal.value && selectedEmployee.value?.id === employee.id) {
+      void viewDetail({ employeeId: employee.id, employeeName: employee.name }, true)
+    }
+    void loadStats(true)
   } catch (error) {
     toast.error(apiErrorMessage(error, '更正下班時間失敗'))
   } finally {
@@ -75,6 +81,7 @@ const showDetailModal = ref(false)
 const selectedEmployee = ref<{ id: string; name: string } | null>(null)
 const employeeAttendances = ref<Awaited<ReturnType<typeof fetchEmployeeMonthlyAttendance>>>([])
 const isLoadingDetail = ref(false)
+const detailFailed = ref(false)
 
 const years = computed(() => {
   const currentYear = Number(today.slice(0, 4))
@@ -97,19 +104,26 @@ const months = [
 ]
 
 let statsRequest = 0
-const loadStats = async () => {
+// which filter / whose month the rows on screen answer: a failed reload of the same one keeps them
+let statsKey = ''
+let detailKey = ''
+const loadStats = async (force = false) => {
   const request = ++statsRequest
+  const query = {
+    branchId: selectedBranch.value || undefined,
+    year: selectedYear.value,
+    month: selectedMonth.value
+  }
+  const key = JSON.stringify(query)
   isLoading.value = true
   try {
-    const result = await fetchMonthlyAttendanceStats({
-      branchId: selectedBranch.value || undefined,
-      year: selectedYear.value,
-      month: selectedMonth.value
-    })
-    if (request === statsRequest) stats.value = result
+    const result = await fetchMonthlyAttendanceStats(query, force)
+    if (request !== statsRequest) return
+    stats.value = result
+    statsKey = key
   } catch (error) {
     if (request !== statsRequest) return
-    stats.value = []
+    if (statsKey !== key) stats.value = []
     toast.error(apiErrorMessage(error, '無法載入月度考勤統計'))
   } finally {
     if (request === statsRequest) isLoading.value = false
@@ -128,24 +142,34 @@ watch([selectedBranch, selectedYear, selectedMonth], () => {
 })
 
 let detailRequest = 0
-const viewDetail = async (employee: { employeeId: string; employeeName: string }) => {
+const viewDetail = async (employee: { employeeId: string; employeeName: string }, force = false) => {
   const request = ++detailRequest
   // another employee's rows and half-typed correction must not carry over
-  if (selectedEmployee.value?.id !== employee.employeeId) {
+  if (selectedEmployee.value?.id !== employee.employeeId) editingPunch.value = ''
+  const key = `${employee.employeeId}-${selectedYear.value}-${selectedMonth.value}`
+  if (detailKey !== key) {
     employeeAttendances.value = []
-    editingPunch.value = ''
+    detailKey = ''
   }
   selectedEmployee.value = { id: employee.employeeId, name: employee.employeeName }
   showDetailModal.value = true
   isLoadingDetail.value = true
+  detailFailed.value = false
 
   try {
     const rows = await fetchEmployeeMonthlyAttendance(
       employee.employeeId,
       selectedYear.value,
-      selectedMonth.value
+      selectedMonth.value,
+      force
     )
-    if (request === detailRequest) employeeAttendances.value = rows
+    if (request !== detailRequest) return
+    employeeAttendances.value = rows
+    detailKey = key
+  } catch (error) {
+    if (request !== detailRequest) return
+    detailFailed.value = true
+    toast.error(apiErrorMessage(error, '無法載入考勤明細'))
   } finally {
     if (request === detailRequest) isLoadingDetail.value = false
   }
@@ -270,7 +294,7 @@ const summaryStats = computed(() => {
     </header>
 
     <!-- Summary -->
-    <div v-if="summaryStats" class="bento">
+    <div v-if="summaryStats" class="bento" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
       <section class="card card--ink hero span-6 rise" style="--i: 1">
         <div>
           <div class="eyebrow">{{ selectedYear }} 年 {{ selectedMonth }} 月 · {{ selectedBranchName }}</div>
@@ -313,7 +337,7 @@ const summaryStats = computed(() => {
     </div>
 
     <!-- Loading State -->
-    <div v-if="isLoading" class="loading-state">
+    <div v-if="isLoading && stats.length === 0" class="loading-state">
       <div class="loading-spinner-large" />
       <p class="text-secondary mt-md">{{ MESSAGES.ACTIONS.LOADING }}</p>
     </div>
@@ -331,7 +355,7 @@ const summaryStats = computed(() => {
     </div>
 
     <!-- Data Table -->
-    <div v-else class="table-card rise" style="--i: 4; margin-top: 16px">
+    <div v-else class="table-card rise" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading" style="--i: 4; margin-top: 16px">
       <div class="table-toolbar">
         <h2 class="card__title toolbar-title">員工月度統計</h2>
         <span class="caption legend">欄位顏色：<span class="pill pill--err pill--xs">缺勤</span> <span class="pill pill--warn pill--xs">遲到</span></span>
@@ -401,15 +425,15 @@ const summaryStats = computed(() => {
 
     <!-- Detail Modal -->
     <AppModal v-model="showDetailModal" max-width="xl" :title="`${selectedEmployee?.name} - ${selectedYear}年${selectedMonth}月 考勤明細`">
-      <div v-if="isLoadingDetail" class="loading-state">
+      <div v-if="isLoadingDetail && employeeAttendances.length === 0" class="loading-state">
         <div class="loading-spinner" />
       </div>
 
       <div v-else-if="employeeAttendances.length === 0" class="empty-state-small">
-        <p class="text-secondary">此月份無考勤紀錄</p>
+        <p class="text-secondary">{{ detailFailed ? '無法載入考勤明細' : '此月份無考勤紀錄' }}</p>
       </div>
 
-      <div v-else class="detail-table-wrapper">
+      <div v-else class="detail-table-wrapper" :class="{ 'is-refreshing': isLoadingDetail }" :aria-busy="isLoadingDetail">
         <table class="detail-table">
           <thead>
             <tr>
@@ -453,7 +477,7 @@ const summaryStats = computed(() => {
                     <input id="corrected-end" v-model="correctedEnd" class="input" type="datetime-local" required>
                   </label>
                   <button type="button" class="btn btn-tinted-gray" @click="cancelEdit">取消</button>
-                  <button class="btn btn-primary" :disabled="savingPunch">儲存</button>
+                  <button class="btn btn-primary" :disabled="savingPunch">{{ savingPunch ? '儲存中…' : '儲存' }}</button>
                 </form>
               </td>
             </tr>

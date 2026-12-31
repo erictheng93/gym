@@ -31,6 +31,6 @@ const handleSubmit = async (input: TeachingMaterialInput) => {
 <template>
   <div class="page">
     <PageHeader title="新增公用教材" description="發布後所有教練都看得到" back-to="/classes/materials" />
-    <MaterialForm submit-label="發布教材" :busy="busy" @submit="handleSubmit" />
+    <MaterialForm :submit-label="busy ? '發布中…' : '發布教材'" :busy="busy" @submit="handleSubmit" />
   </div>
 </template>

@@ -149,6 +149,7 @@ const handleCheckIn = async () => {
       branchId: currentEmployee.value.branch_id
     })
     todayAttendance.value = result
+    void fetchRecentAttendances(currentEmployee.value.id, 7)
     successMessage.value = PAGES.HR.ATTENDANCE.CHECK_IN + '成功'
     showSuccessAnimation.value = true
     if (successAnimationTimer) clearTimeout(successAnimationTimer)
@@ -180,7 +181,7 @@ const handleCheckOut = async () => {
     }, 2000)
     // 重新取得紀錄
     if (currentEmployee.value?.id) {
-      await fetchRecentAttendances(currentEmployee.value.id, 7)
+      void fetchRecentAttendances(currentEmployee.value.id, 7)
     }
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : '打卡失敗'
@@ -292,7 +293,7 @@ const showRemaining = computed(() => !!todayAttendance.value?.check_in && !today
                   <line x1="15" x2="3" y1="12" y2="12" />
                 </svg>
               </span>
-              {{ PAGES.HR.ATTENDANCE.CHECK_IN }}
+              {{ isProcessing ? '打卡中…' : PAGES.HR.ATTENDANCE.CHECK_IN }}
             </button>
 
             <button
@@ -309,7 +310,7 @@ const showRemaining = computed(() => !!todayAttendance.value?.check_in && !today
                   <line x1="21" x2="9" y1="12" y2="12" />
                 </svg>
               </span>
-              {{ PAGES.HR.ATTENDANCE.CHECK_OUT }}
+              {{ isProcessing ? '打卡中…' : PAGES.HR.ATTENDANCE.CHECK_OUT }}
             </button>
 
             <div v-else class="completed-message">
@@ -391,7 +392,7 @@ const showRemaining = computed(() => !!todayAttendance.value?.check_in && !today
     <!-- Recent Records -->
     <div class="section-header"><h2>{{ PAGES.HR.ATTENDANCE.RECENT_RECORDS }}</h2></div>
 
-    <LoadingState v-if="isAttendanceLoading" />
+    <LoadingState v-if="isAttendanceLoading && recentAttendances.length === 0" />
 
     <EmptyState
       v-else-if="recentAttendances.length === 0"

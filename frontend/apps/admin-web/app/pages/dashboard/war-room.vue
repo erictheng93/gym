@@ -27,6 +27,7 @@ const {
   liveStatus,
   contractAlerts,
   revenueTargets,
+  savingTargets,
   fetchKPIs,
   fetchContractAlerts,
   fetchRevenueTargets,
@@ -65,9 +66,15 @@ const taipeiYearMonth = () => {
   return { year: y!, month: m! }
 }
 
+// A rejected target: the table reopens its editor with the typed amount
+const failedTarget = ref<{ branchId: string; amount: number } | null>(null)
+
 const saveTarget = async (branchId: string, amount: number) => {
+  if (savingTargets.value.has(branchId)) return
   const { year, month } = taipeiYearMonth()
-  await setRevenueTarget(branchId, year, month, amount)
+  // setRevenueTarget shows the new amount at once, and the error itself
+  if (await setRevenueTarget(branchId, year, month, amount)) useToast().success('營收目標已更新')
+  else failedTarget.value = { branchId, amount }
 }
 
 // 期間選項
@@ -297,6 +304,8 @@ onUnmounted(() => {
           :kpis="kpis"
           :targets="revenueTargets"
           :can-edit-targets="canEditTargets"
+          :saving-targets="savingTargets"
+          :failed-target="failedTarget"
           :loading="isLoading"
           @save-target="saveTarget"
         />
