@@ -165,6 +165,8 @@ export const useMeasurements = () => {
   const stats = useState<MeasurementStats | null>('member_measurement_stats', () => null)
   const isLoading = useState('measurements_loading', () => false)
   const isOfflineData = useState('measurements_is_offline', () => false)
+  // Rows removed here (in flight or confirmed): a slower read must not bring them back
+  const deletedIds = useState<string[]>('member_deleted_measurements', () => [])
 
   /**
    * Fetch member's measurements with optional date filter (with request deduplication)
@@ -200,18 +202,22 @@ export const useMeasurements = () => {
             }
           }
         }
+        for (const id of deletedIds.value) rows.delete(id)
         const sorted = [...rows.values()].sort((a, b) => b.date.localeCompare(a.date))
         if (seq === fetchMeasurementsSeq) {
           measurements.value = sorted
         }
         return sorted
       }
+      // No cache (expired): keep the rows already in memory for this range
+      const inMemory = () => measurements.value.filter(m =>
+        (!options?.start_date || m.date >= options.start_date) && (!options?.end_date || m.date <= options.end_date))
       try {
         // If offline, try cached data
         if (!isOnline.value) {
           const cached = await getCache<Measurement[]>(cacheKey)
           if (seq === fetchMeasurementsSeq) isOfflineData.value = !!cached
-          return showPending(cached ?? [])
+          return showPending(cached ?? inMemory())
         }
 
         const fetchRange = !!options?.start_date && !!options.end_date && options.limit === undefined
@@ -249,7 +255,7 @@ export const useMeasurements = () => {
         // Try cached data on network error
         const cached = await getCache<Measurement[]>(cacheKey)
         if (seq === fetchMeasurementsSeq) isOfflineData.value = !!cached
-        return showPending(cached ?? [])
+        return showPending(cached ?? inMemory())
       } finally {
         if (seq === fetchMeasurementsSeq) isLoading.value = false
       }
@@ -272,6 +278,7 @@ export const useMeasurements = () => {
 
         if (!response.success) return null
         const latest = response.data?.measurement
+        if (latest && deletedIds.value.includes(latest.id)) return latestMeasurement.value
         latestMeasurement.value = latest ? toMeasurement(latest, member.value!.id) : null
         return latestMeasurement.value
       } catch {
@@ -369,14 +376,33 @@ export const useMeasurements = () => {
       return { success: false, message: '請先登入' }
     }
 
+    // Remove at once; restore only this row if the delete fails
+    const index = measurements.value.findIndex(m => m.id === id)
+    const row = measurements.value[index]
+    const latest = latestMeasurement.value
+    deletedIds.value = [...deletedIds.value, id]
+    measurements.value = measurements.value.filter(m => m.id !== id)
+    if (latest?.id === id) latestMeasurement.value = measurements.value[0] ?? null
+    const replacementId = latestMeasurement.value?.id
+    const restore = () => {
+      deletedIds.value = deletedIds.value.filter(x => x !== id)
+      if (row && !measurements.value.some(m => m.id === id)) {
+        const rows = [...measurements.value]
+        rows.splice(index, 0, row)
+        measurements.value = rows.sort((a, b) => b.date.localeCompare(a.date))
+      }
+      if (latest?.id === id && latestMeasurement.value?.id === replacementId) latestMeasurement.value = latest
+    }
+
     const url = `${apiUrl}/api/member/measurements/${id}`
     const enqueue = async () => {
       try {
         await queueRequest({ type: 'measurement', description: '刪除體態測量', method: 'DELETE', url, optimisticId: id, maxRetries: 5 })
-        measurements.value = measurements.value.filter(m => m.id !== id)
-        if (latestMeasurement.value?.id === id) latestMeasurement.value = measurements.value[0] ?? null
+        // The queue hides the row from here; if the server refuses the delete, a reload shows it again
+        deletedIds.value = deletedIds.value.filter(x => x !== id)
         return { success: true, message: '刪除測量已排入待同步清單' }
       } catch (error) {
+        restore()
         return { success: false, message: extractErrorMessage(error, '無法儲存離線操作') }
       }
     }
@@ -387,17 +413,11 @@ export const useMeasurements = () => {
         headers: getAuthHeader(),
       })
 
-      if (response.success) {
-        measurements.value = measurements.value.filter(m => m.id !== id)
-        // Update latest if needed
-        if (latestMeasurement.value?.id === id) {
-          latestMeasurement.value = measurements.value[0] || null
-        }
-      }
-
+      if (!response.success) restore()
       return response
     } catch (error: unknown) {
       if (isRetryableError(error)) return enqueue()
+      restore()
       return {
         success: false,
         message: extractErrorMessage(error, '刪除記錄失敗'),

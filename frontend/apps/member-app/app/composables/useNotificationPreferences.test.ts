@@ -623,4 +623,33 @@ describe('useNotificationPreferences', () => {
       expect(getNotificationTypeLabel('unknown_type')).toBe('unknown_type')
     })
   })
+
+  describe('optimistic writes', () => {
+    const request = () => {
+      let answer!: (value: unknown) => void
+      let fail!: (reason: unknown) => void
+      mockFetch.mockReturnValueOnce(new Promise((resolve, reject) => { answer = resolve; fail = reject }))
+      return { answer, fail }
+    }
+
+    it('flips at once, and overlapping writes settle only their own keys', async () => {
+      const { updatePreferences, preferences } = useNotificationPreferences()
+      preferences.value = { ...mockPreferences }
+      const first = request()
+      const second = request()
+
+      const promotions = updatePreferences({ notify_promotions: true })
+      const system = updatePreferences({ notify_system: false })
+      expect(preferences.value).toMatchObject({ notify_promotions: true, notify_system: false })
+
+      // The first answer was made before the second write, so it still has notify_system on
+      first.answer({ success: true, data: { preferences: { ...apiPreferences, types: { ...apiPreferences.types, promotions: true } } } })
+      expect(await promotions).toBe(true)
+      expect(preferences.value).toMatchObject({ notify_promotions: true, notify_system: false })
+
+      second.fail(new Error('nope'))
+      expect(await system).toBe(false)
+      expect(preferences.value).toMatchObject({ notify_promotions: true, notify_system: true })
+    })
+  })
 })

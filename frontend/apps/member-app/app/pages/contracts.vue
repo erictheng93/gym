@@ -73,7 +73,7 @@ const paymentBadge = (c: MemberContract) =>
       <NuxtLink to="/plans" class="btn btn-secondary btn-small">瀏覽方案</NuxtLink>
     </header>
 
-    <div v-if="isLoading" class="skeleton-stack" role="status" aria-label="載入中">
+    <div v-if="isLoading && contracts.length === 0" class="skeleton-stack" role="status" aria-label="載入中">
       <div class="skeleton" style="height: 220px; border-radius: 28px" />
       <div class="skeleton" style="height: 140px; border-radius: 24px" />
     </div>
@@ -82,7 +82,7 @@ const paymentBadge = (c: MemberContract) =>
       <p>目前沒有合約記錄</p>
     </div>
 
-    <div v-else class="cgrid" :class="{ 'cgrid--hero': hero }">
+    <div v-else class="cgrid" :class="{ 'cgrid--hero': hero, 'is-refreshing': isLoading }" :aria-busy="isLoading">
       <section v-if="hero" class="card card--hero hero rise" style="--i:1">
         <div class="hero__top">
           <h2 class="hero__plan">{{ hero.planName || '方案' }}</h2>

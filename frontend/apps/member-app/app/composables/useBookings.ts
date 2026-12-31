@@ -202,7 +202,13 @@ export const useBookings = () => {
       const showBookings = async (list: Booking[]) => {
         const pending = await getPendingRequests().catch(() => [])
         const cancelled = new Set(pending.filter(r => r.type === 'booking' && r.method === 'DELETE').map(r => r.optimisticId))
-        const resolved = list.map(b => cancelled.has(b.id) ? { ...b, booking_status: 'CANCELLED' as const } : b)
+        // A queued review counts: the card must not offer a second one
+        const reviewed = new Set(pending.filter(r => r.type === 'review').map(r => r.optimisticId))
+        const resolved = list.map(b => ({
+          ...b,
+          ...(cancelled.has(b.id) && { booking_status: 'CANCELLED' as const }),
+          ...(reviewed.has(b.id) && { has_review: true }),
+        }))
         if (seq === fetchMyBookingsSeq) {
           myBookings.value = resolved
           splitBookings(resolved)
@@ -272,8 +278,11 @@ export const useBookings = () => {
 
       const booking = response.success && response.data ? toBooking(response.data.booking, member.value.id) : undefined
       if (booking) {
-        // Reload so the new booking comes with its session/class details
-        await fetchMyBookings()
+        // Mark the session as booked at once; the reload brings the class details for the card
+        myBookings.value = [...myBookings.value, booking]
+        // A card without a date would sort into history
+        if (booking.session_date) splitBookings(myBookings.value)
+        void fetchMyBookings()
       }
 
       return {

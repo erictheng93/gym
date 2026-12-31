@@ -20,6 +20,7 @@ const goalId = computed(() => route.params.id as string)
 const goal = ref<Goal | null>(null)
 const isLoading = ref(true)
 const isUpdating = ref(false)
+const isSavingProgress = ref(false)
 const showDeleteConfirm = ref(false)
 
 // Update form
@@ -32,14 +33,16 @@ const updateForm = reactive({
 const loadGoal = async () => {
   isLoading.value = true
   try {
-    goal.value = await getGoal(goalId.value)
-    if (!goal.value) {
+    const next = await getGoal(goalId.value)
+    if (next) {
+      goal.value = next
+      // Initialize form
+      updateForm.current_value = (next.current_value?.value as number)?.toString() || ''
+      updateForm.notes = next.notes || ''
+    } else if (!goal.value) {
+      // A failed reload keeps the goal on screen
       toast.error('找不到此目標')
       router.replace('/fitness/goals')
-    } else {
-      // Initialize form
-      updateForm.current_value = (goal.value.current_value?.value as number)?.toString() || ''
-      updateForm.notes = goal.value.notes || ''
     }
   } finally {
     isLoading.value = false
@@ -51,6 +54,7 @@ const handleUpdateProgress = async () => {
   if (!goal.value || isUpdating.value) return
 
   isUpdating.value = true
+  isSavingProgress.value = true
   try {
     const currentValue: Record<string, unknown> = {
       ...goal.value.current_value,
@@ -72,23 +76,27 @@ const handleUpdateProgress = async () => {
         updateForm.current_value = (result.data.current_value?.value as number)?.toString() || ''
         updateForm.notes = result.data.notes || ''
       } else {
-        await loadGoal()
+        void loadGoal()
       }
     } else {
       toast.error(result.message)
     }
   } finally {
     isUpdating.value = false
+    isSavingProgress.value = false
   }
 }
 
-// Update status
+// Update status: shown at once, put back if the server refuses
 const handleStatusChange = async (status: GoalStatus) => {
-  if (!goal.value || isUpdating.value) return
+  const target = goal.value
+  if (!target || isUpdating.value) return
 
+  const previous = target.status
   isUpdating.value = true
+  target.status = status
   try {
-    const result = await updateGoal(goal.value.id, { status })
+    const result = await updateGoal(target.id, { status })
 
     if (result.success) {
       const label = GOAL_STATUSES[status]
@@ -96,9 +104,10 @@ const handleStatusChange = async (status: GoalStatus) => {
       if (result.data) {
         goal.value = result.data
       } else {
-        await loadGoal()
+        void loadGoal()
       }
     } else {
+      target.status = previous
       toast.error(result.message)
     }
   } finally {
@@ -194,7 +203,7 @@ onMounted(() => {
       <p class="lede">{{ lede }}</p>
     </header>
 
-    <div v-if="isLoading" class="stack" role="status" aria-label="載入中">
+    <div v-if="isLoading && !goal" class="stack" role="status" aria-label="載入中">
       <div class="skeleton" style="height: 360px; border-radius: var(--radius-2xl)" />
       <div class="skeleton" style="height: 200px; border-radius: var(--radius-2xl)" />
     </div>
@@ -282,7 +291,7 @@ onMounted(() => {
               :disabled="isUpdating"
               @click="handleUpdateProgress"
             >
-              <span v-if="!isUpdating">更新進度</span>
+              <span v-if="!isSavingProgress">更新進度</span>
               <span v-else>更新中...</span>
             </button>
           </div>

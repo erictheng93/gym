@@ -17,7 +17,6 @@ const { getWorkout, deleteWorkout } = useWorkouts()
 const workoutId = computed(() => route.params.id as string)
 const workout = ref<Workout | null>(null)
 const isLoading = ref(true)
-const isDeleting = ref(false)
 const showDeleteConfirm = ref(false)
 
 const WEEKDAYS = ['週日', '週一', '週二', '週三', '週四', '週五', '週六']
@@ -41,24 +40,17 @@ const loadWorkout = async () => {
   }
 }
 
-// Delete workout
+// Delete workout: leave at once; the composable puts the row back if the delete fails
 const handleDelete = async () => {
-  if (!workout.value) return
+  const target = workout.value
+  if (!target) return
 
-  isDeleting.value = true
-  try {
-    const result = await deleteWorkout(workout.value.id)
-
-    if (result.success) {
-      toast.success('紀錄已刪除')
-      router.replace('/fitness/workouts')
-    } else {
-      toast.error(result.message)
-    }
-  } finally {
-    isDeleting.value = false
-    showDeleteConfirm.value = false
-  }
+  showDeleteConfirm.value = false
+  const deletion = deleteWorkout(target.id, target)
+  router.replace('/fitness/workouts')
+  const result = await deletion
+  if (result.success) toast.success('紀錄已刪除')
+  else toast.error(result.message)
 }
 
 onMounted(() => {
@@ -172,10 +164,7 @@ onMounted(() => {
       <p class="confirm-text">確定要刪除這筆運動紀錄嗎？此操作無法復原。</p>
       <div class="confirm-actions">
         <button class="btn btn-secondary" @click="showDeleteConfirm = false">取消</button>
-        <button class="btn btn-solid-danger" :disabled="isDeleting" @click="handleDelete">
-          <span v-if="!isDeleting">刪除</span>
-          <span v-else class="spin sm-spinner" />
-        </button>
+        <button class="btn btn-solid-danger" @click="handleDelete">刪除</button>
       </div>
     </AccessibleModal>
   </div>
@@ -225,7 +214,6 @@ onMounted(() => {
 .confirm-text { margin: 0 0 20px; color: var(--color-text-secondary); font-size: var(--fs-callout); }
 .confirm-actions { display: flex; gap: 12px; }
 .confirm-actions .btn { flex: 1; min-height: 44px; }
-.sm-spinner { width: 16px; height: 16px; border: 2px solid rgba(255, 255, 255, 0.3); border-top-color: #fff; border-radius: 50%; }
 
 /* Desktop: summary + edit left, exercises + notes right */
 @media (min-width: 1024px) {

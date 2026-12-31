@@ -79,6 +79,8 @@ export const useMemberProfile = () => {
 
   const profile = useState<MemberProfile | null>('member_profile', () => null)
   const isLoading = useState('member_profile_loading', () => false)
+  // Values shown before the server confirms them; a reload must not put the old ones back
+  const unsaved = useState<MemberProfileUpdate>('member_profile_unsaved', () => ({}))
 
   /** Load the profile. Throws on network/API errors. */
   const fetchProfile = async (): Promise<MemberProfile | null> => {
@@ -91,10 +93,12 @@ export const useMemberProfile = () => {
       const token = refreshToken?.value || accessToken.value
       const owner = tokenMemberId(token)
       if (response.success && response.data?.member && response.data.member.id !== owner) return null
-      profile.value = response.success && response.data?.member ? toMemberProfile(response.data) : null
+      profile.value = response.success && response.data?.member
+        ? { ...toMemberProfile(response.data), ...unsaved.value }
+        : null
       if (sessionMember && response.success && response.data?.member) {
         const current = toCurrentMember(response.data)
-        sessionMember.value = current
+        sessionMember.value = unsaved.value.full_name ? { ...current, full_name: unsaved.value.full_name } : current
         const cacheKey = profileCacheKey(token)
         if (cacheKey) await setCache(cacheKey, current, PROFILE_CACHE_TTL)
       }
@@ -104,15 +108,37 @@ export const useMemberProfile = () => {
     }
   }
 
-  /** Save the given fields. Throws on network/API errors (e.g. 400 EMAIL_TAKEN). */
+  /**
+   * Save the given fields. They show at once and go back if the write fails.
+   * Throws on network/API errors (e.g. 400 EMAIL_TAKEN).
+   */
   const updateProfile = async (updates: MemberProfileUpdate) => {
     const body = toProfileUpdateBody(updates)
     if (Object.keys(body).length === 0) return
-    await sessionFetch(`${apiUrl}/api/member/me`, {
-      method: 'PUT',
-      headers: getAuthHeader(),
-      body,
-    })
+
+    const before = profile.value && { ...profile.value }
+    const nameBefore = sessionMember?.value?.full_name
+    const rename = (name: string) => {
+      if (sessionMember?.value) sessionMember.value = { ...sessionMember.value, full_name: name }
+    }
+    if (profile.value) Object.assign(profile.value, updates)
+    if (updates.full_name) rename(updates.full_name)
+    Object.assign(unsaved.value, updates)
+    try {
+      await sessionFetch(`${apiUrl}/api/member/me`, {
+        method: 'PUT',
+        headers: getAuthHeader(),
+        body,
+      })
+    } catch (error) {
+      for (const key of Object.keys(updates) as (keyof MemberProfileUpdate)[]) {
+        if (before && profile.value?.[key] === updates[key]) Object.assign(profile.value!, { [key]: before[key] })
+      }
+      if (nameBefore && sessionMember?.value?.full_name === updates.full_name) rename(nameBefore)
+      throw error
+    } finally {
+      unsaved.value = {}
+    }
   }
 
   return { profile, isLoading, fetchProfile, updateProfile }
