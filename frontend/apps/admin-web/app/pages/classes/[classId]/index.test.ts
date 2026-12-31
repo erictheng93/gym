@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { computed, watch, onMounted } from 'vue'
 import ClassDetailPage from './index.vue'
@@ -19,7 +19,11 @@ const detail = { id: 'c1', name: '晨間瑜珈', branchId: 'b1', category: 'YOGA
   maxCapacity: 20, schedules: [slot] }
 const saveSchedule = vi.fn()
 const fetchSessions = vi.fn().mockResolvedValue([])
-vi.stubGlobal('useClasses', () => ({ fetchInstructors, getClass: vi.fn().mockResolvedValue(detail), fetchSessions, saveSchedule, saveSessions: vi.fn() }))
+// The page writes onto the class it loads, so every test gets its own copy
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.stubGlobal('useClasses', () => ({ fetchInstructors, getClass: vi.fn().mockResolvedValue(structuredClone(detail)), fetchSessions, saveSchedule, saveSessions: vi.fn() }))
+})
 
 describe('classes/[classId]/index.vue weekly schedule changes', () => {
   it('lists the kept sessions and skipped dates after a deactivation and reloads the sessions', async () => {
