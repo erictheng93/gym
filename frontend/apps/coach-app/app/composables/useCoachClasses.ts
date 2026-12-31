@@ -81,6 +81,7 @@ export const useCoachClasses = () => {
   const classes = ref<CoachSession[]>([])
   let latestListRequest = 0
   let latestScheduleRequest = 0
+  let scheduleKey = ''
   const listError = ref(false)
   const schedule = ref<{ classes: CoachSession[]; availability: Array<{ day_of_week: number; start_time: string; end_time: string; is_available: boolean }> } | null>(null)
   const loading = ref(false)
@@ -138,14 +139,16 @@ export const useCoachClasses = () => {
   }
 
   /**
-   * Get class details with offline cache fallback
+   * Get class details with offline cache fallback.
+   * `freshOnly` is for a reload after a write: a cached copy may be older than the screen.
    */
-  const getClass = async (id: string): Promise<ClassDetailResponse['data'] | null> => {
-    return deduplicateRequest(`coach:classDetail:${id}`, async () => {
+  const getClass = async (id: string, freshOnly = false): Promise<ClassDetailResponse['data'] | null> => {
+    const read = async () => {
       const cacheKey = `${CACHE_KEYS.classDetail}:${id}`
 
       try {
         if (!isOnline.value) {
+          if (freshOnly) return null
           return await getCache<ClassDetailResponse['data']>(cacheKey)
         }
 
@@ -162,11 +165,13 @@ export const useCoachClasses = () => {
         }
         return null
       } catch (error) {
-        if (!isRetryableError(error)) return null
+        if (!isRetryableError(error) || freshOnly) return null
         // Network error: fallback to cache
         return await getCache<ClassDetailResponse['data']>(cacheKey)
       }
-    })
+    }
+    // A read after a write must not join a request that was sent before it.
+    return freshOnly ? read() : deduplicateRequest(`coach:classDetail:${id}`, read)
   }
 
   /**
@@ -201,8 +206,12 @@ export const useCoachClasses = () => {
       return data
     } finally {
       if (request === latestScheduleRequest) {
-        schedule.value = data ? { classes: data.bookings, availability: data.availability } : null
-        isOfflineData.value = cached && !!data
+        // A failed or cached reload of the same range keeps the newer rows on screen.
+        if (!schedule.value || scheduleKey !== cacheKey || (data && !cached)) {
+          schedule.value = data ? { classes: data.bookings, availability: data.availability } : null
+          scheduleKey = data ? cacheKey : ''
+          isOfflineData.value = cached && !!data
+        }
         loading.value = false
       }
     }
@@ -278,7 +287,7 @@ export const useCoachClasses = () => {
   const cancelClass = async (
     classId: string,
     reason: string
-  ): Promise<{ success: boolean; message?: string }> => {
+  ): Promise<{ success: boolean; message?: string; queued?: boolean }> => {
     const key = crypto.randomUUID()
     // Offline: queue directly
     if (!isOnline.value) {
@@ -287,6 +296,7 @@ export const useCoachClasses = () => {
         return {
           success: true,
           message: '取消請求已排入待同步清單，將在連線後自動處理',
+          queued: true,
         }
       } catch {
         return { success: false, message: '無法排入待同步清單' }
@@ -313,6 +323,7 @@ export const useCoachClasses = () => {
         return {
           success: true,
           message: '網路異常，取消請求已排入待同步清單',
+          queued: true,
         }
       } catch {
         return actionError(error, '取消課程失敗')

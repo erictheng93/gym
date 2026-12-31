@@ -94,6 +94,22 @@ export const useLessonPlans = () => {
     }
   }
 
+  /** Tops the list up after a removal, behind the rows: no spinner and no error screen. */
+  const refillPlans = async (params: { is_template?: boolean; search?: string; limit: number; offset: number }): Promise<void> => {
+    const seq = fetchPlansSeq
+    try {
+      const response = await sessionFetch<LessonPlansResponse>(`${apiUrl}/api/coach/lesson-plans`, {
+        headers: getAuthHeader(),
+        query: params,
+      })
+      if (seq !== fetchPlansSeq || !response.success) return
+      plans.value = [...plans.value, ...response.data.filter(row => !plans.value.some(plan => plan.id === row.id))]
+      total.value = response.meta.total
+    } catch (error) {
+      console.error('Failed to refill lesson plans:', error)
+    }
+  }
+
   /**
    * Fetch templates
    */
@@ -289,6 +305,7 @@ export const useLessonPlans = () => {
 
     // Actions
     fetchPlans,
+    refillPlans,
     fetchTemplates,
     getPlan,
     createPlan,

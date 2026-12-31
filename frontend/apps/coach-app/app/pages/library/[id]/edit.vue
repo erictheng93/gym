@@ -102,13 +102,13 @@
       <section class="danger">
         <h2 class="form-section__title danger__title">危險區</h2>
         <p>刪除後無法復原，其他教練也將無法再使用此資源。</p>
-        <button type="button" class="btn btn-danger btn-xl btn-block" :disabled="submitting" @click="handleDelete">刪除資源</button>
+        <button type="button" class="btn btn-danger btn-xl btn-block" :disabled="submitting" @click="handleDelete">{{ deleting ? '刪除中…' : '刪除資源' }}</button>
       </section>
       <div class="form-actions">
         <button type="button" class="btn btn-tinted-gray btn-xl" @click="router.back()">取消</button>
         <button type="submit" class="btn btn-primary btn-xl" :disabled="submitting || !form.name || !form.category">
-          <span v-if="submitting" class="spin" />
-          {{ submitting ? '儲存中...' : '儲存變更' }}
+          <span v-if="submitting && !deleting" class="spin" />
+          {{ submitting && !deleting ? '儲存中...' : '儲存變更' }}
         </button>
       </div>
     </form>
@@ -129,6 +129,7 @@ const { getMaterial, updateMaterial, deleteMaterial } = useTeachingMaterials()
 
 const loading = ref(true)
 const submitting = ref(false)
+const deleting = ref(false)
 const material = ref<TeachingMaterial | null>(null)
 
 const form = ref({
@@ -182,6 +183,7 @@ const handleDelete = async () => {
   if (!confirm('確定要刪除此教學資源嗎？')) return
 
   submitting.value = true
+  deleting.value = true
   try {
     const result = await deleteMaterial(route.params.id as string)
 
@@ -192,6 +194,7 @@ const handleDelete = async () => {
       showError(result.message || '刪除失敗')
     }
   } finally {
+    deleting.value = false
     submitting.value = false
   }
 }

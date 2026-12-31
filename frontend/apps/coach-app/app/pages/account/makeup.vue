@@ -12,12 +12,16 @@ const requests = ref<{ id: string; target_date: string; request_status: string }
 const labels: Record<string, string> = { PENDING: '待審核', APPROVED: '已核准', REJECTED: '已駁回', CANCELLED: '已取消' }
 const notice = ref('')
 const busy = ref(false)
+const loadError = ref('')
+let loadSeq = 0
 async function load() {
+  const seq = ++loadSeq
+  loadError.value = ''
   try {
     const response = await sessionFetch<{ data: typeof requests.value }>(url, { headers: getAuthHeader() })
-    requests.value = response.data
+    if (seq === loadSeq) requests.value = response.data
   } catch {
-    notice.value = '無法載入申請紀錄'
+    if (seq === loadSeq) loadError.value = '無法載入申請紀錄'
   }
 }
 onMounted(load)
@@ -33,7 +37,7 @@ async function submit() {
     } })
     notice.value = '已送出補打卡申請'
     form.reason = ''
-    await load()
+    void load()
   } catch (error) {
     notice.value = (error as { data?: { error?: string } }).data?.error || '補打卡申請失敗'
   } finally {
@@ -55,10 +59,11 @@ async function submit() {
       <label v-if="form.makeup_type !== 'CHECK_IN'" class="list-row">下班時間<input v-model="form.requested_check_out" type="time" required></label>
       <p v-if="form.makeup_type === 'BOTH' && form.requested_check_out && form.requested_check_out < form.requested_check_in" role="status">下班時間為隔天</p>
       <label class="list-row">原因<textarea v-model="form.reason" required maxlength="2000" /></label>
-      <button class="btn btn-primary" :disabled="busy || !coach">送出申請</button>
+      <button class="btn btn-primary" :disabled="busy || !coach">{{ busy ? '送出中…' : '送出申請' }}</button>
     </form>
     <p role="status">{{ notice }}</p>
     <h2>最近申請</h2>
+    <p v-if="loadError" role="alert">{{ loadError }}</p>
     <ul class="list">
       <li v-for="item in requests" :key="item.id" class="list-row">{{ item.target_date }} <span>{{ labels[item.request_status] || item.request_status }}</span></li>
     </ul>

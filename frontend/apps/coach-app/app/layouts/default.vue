@@ -39,7 +39,7 @@
             <span class="sidebar-user__text"><b>{{ displayName }}</b><small class="num">{{ coach?.employee_code }}</small></span>
           </NuxtLink>
           <ThemeToggle />
-          <button type="button" class="icon-btn" aria-label="登出" @click="handleLogout">
+          <button type="button" class="icon-btn" :aria-label="loggingOut ? '登出中…' : '登出'" :disabled="loggingOut" @click="handleLogout">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" />
             </svg>
@@ -120,11 +120,11 @@
 
           <!-- Menu Footer -->
           <div class="menu-footer">
-            <button class="btn btn-danger btn-large btn-block logout-button" @click="handleLogout">
+            <button class="btn btn-danger btn-large btn-block logout-button" :disabled="loggingOut" @click="handleLogout">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
               </svg>
-              <span>登出</span>
+              <span>{{ loggingOut ? '登出中…' : '登出' }}</span>
             </button>
           </div>
         </div>
@@ -180,11 +180,15 @@ const getInitials = (name: string) => {
   return ((parts[0] ?? '').charAt(0) + (parts[parts.length - 1] ?? '').charAt(0)).toUpperCase()
 }
 
+const loggingOut = ref(false)
+// The menu stays open: it holds the button that shows the progress.
 const handleLogout = async () => {
+  if (loggingOut.value) return
   const warning = useOfflineSync().pendingLogoutWarning()
   if (warning && !confirm(warning)) return
-  menuOpen.value = false
-  await logout()
+  loggingOut.value = true
+  try { await logout() }
+  finally { loggingOut.value = false; menuOpen.value = false }
 }
 
 // Menu items

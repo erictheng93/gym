@@ -22,7 +22,7 @@
       </div>
     </div>
 
-    <section v-if="schedule && !loading && !ptLoading && !ptError" class="card sum rise" style="--i: 2" aria-label="本週統計">
+    <section v-if="schedule && !blank && !ptLoading && (!ptError || ptSessions.length)" class="card sum rise" style="--i: 2" aria-label="本週統計">
       <div class="stat">
         <span class="stat__label">本週課程</span>
         <span class="metric">{{ weekStats.total }}</span>
@@ -41,7 +41,7 @@
       </div>
     </section>
 
-    <div v-if="loading" class="empty-state">
+    <div v-if="blank" class="empty-state">
       <div class="spin" aria-hidden="true"></div>
       <p class="text-secondary">載入行事曆中...</p>
     </div>
@@ -108,13 +108,13 @@
                   <span>{{ getStatusText(seat.status) }}{{ METHOD_TEXTS[seat.attendanceMethod!] ? ` · ${METHOD_TEXTS[seat.attendanceMethod!]}` : '' }}</span>
                 </div>
                 <div v-if="seat.status !== 'CANCELLED'" class="pt-actions">
-                  <button v-if="seat.status === 'BOOKED'" class="btn btn-secondary" :disabled="!isOnline || ptBusy" @click="signSeat = seat">學員簽名</button>
+                  <button v-if="seat.status === 'BOOKED'" class="btn btn-secondary" :disabled="!isOnline || seatSaving.has(seat.id)" @click="signSeat = seat">學員簽名</button>
                   <template v-if="!seat.attendanceCorrectedAt">
-                    <button v-if="seat.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="ptBusy" @click="rollCall(seat, true)">{{ seat.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
-                    <button v-if="seat.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="ptBusy" @click="rollCall(seat, false)">{{ seat.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
+                    <button v-if="seat.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="seatSaving.has(seat.id)" @click="rollCall(seat, true)">{{ seatSaving.get(seat.id) === true ? '儲存中…' : seat.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
+                    <button v-if="seat.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="seatSaving.has(seat.id)" @click="rollCall(seat, false)">{{ seatSaving.get(seat.id) === false ? '儲存中…' : seat.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
                   </template>
                   <button v-if="seat.status !== 'NO_SHOW' && started(seat)" class="btn btn-secondary" @click="recordSeat = seat">執課紀錄</button>
-                  <button v-if="seat.status === 'BOOKED'" class="btn btn-danger" :disabled="ptBusy" @click="openCancelModal(seat)">取消預約</button>
+                  <button v-if="seat.status === 'BOOKED'" class="btn btn-danger" :disabled="seatSaving.has(seat.id)" @click="openCancelModal(seat)">取消預約</button>
                 </div>
               </div>
             </details>
@@ -138,7 +138,7 @@
         <PtPartners v-model="addIds" :size="addTarget.groupSize" :exclude="addTarget.active.map(s => s.memberId)" :disabled="ptBusy" />
         <div class="cancel-actions">
           <button class="btn btn-secondary" :disabled="ptBusy" @click="closeAddModal">返回</button>
-          <button class="btn btn-primary" :disabled="ptBusy || !addIds.length" @click="addPartners">確認補加</button>
+          <button class="btn btn-primary" :disabled="ptBusy || !addIds.length" @click="addPartners">{{ ptBusy ? '處理中…' : '確認補加' }}</button>
         </div>
       </div>
     </AppModal>
@@ -147,17 +147,17 @@
       :model-value="!!correction"
       title="更正點名"
       max-width="md"
-      @update:model-value="v => { if (!v && !ptBusy) correction = null }"
+      @update:model-value="v => { if (!v && !correcting) correction = null }"
     >
       <form v-if="correction" class="cancel-modal-body correction" @submit.prevent="submitCorrection">
         <p>{{ correction.seat.memberName }} 將更正為{{ correction.attended ? '已到' : '未到' }}。教練課點名只能更正一次。</p>
         <label class="cancel-reason">
           更正原因
-          <input v-model="correctionReason" type="text" class="input" maxlength="500" required :disabled="ptBusy" placeholder="例如：點錯學員">
+          <input v-model="correctionReason" type="text" class="input" maxlength="500" required :disabled="correcting" placeholder="例如：點錯學員">
         </label>
         <div class="cancel-actions">
-          <button type="button" class="btn btn-secondary" :disabled="ptBusy" @click="correction = null">返回</button>
-          <button type="submit" class="btn btn-primary" :disabled="ptBusy || !correctionReason.trim()">{{ ptBusy ? '處理中…' : '確認更正' }}</button>
+          <button type="button" class="btn btn-secondary" :disabled="correcting" @click="correction = null">返回</button>
+          <button type="submit" class="btn btn-primary" :disabled="correcting || !correctionReason.trim()">{{ correcting ? '處理中…' : '確認更正' }}</button>
         </div>
       </form>
     </AppModal>
@@ -432,15 +432,26 @@ function weekRange() {
   return [toLocalDateString(currentWeekStart.value), toLocalDateString(endDate)] as const
 }
 
+// The week whose lessons are on screen: reloading it keeps them there.
+const shownWeek = ref('')
+const blank = computed(() => loading.value && !(schedule.value && shownWeek.value === weekRange()[0]))
+
 async function loadSchedule() {
   if (qrSession.value) closeQr()
   const [from, to] = weekRange()
   const revision = ++latestWeek
-  ptLoading.value = true
   ptError.value = ''
-  ptSessions.value = []
+  if (shownWeek.value !== from) {
+    shownWeek.value = ''
+    ptLoading.value = true
+    ptSessions.value = []
+  }
   await Promise.all([getSchedule({ start_date: from, end_date: to }),
-    pt.sessions(from, to).then(rows => { if (revision === latestWeek) ptSessions.value = rows })
+    pt.sessions(from, to).then(rows => {
+      if (revision !== latestWeek) return
+      ptSessions.value = rows
+      shownWeek.value = from
+    })
       .catch(() => { if (revision === latestWeek) ptError.value = '教練課載入失敗。' })
       .finally(() => { if (revision === latestWeek) ptLoading.value = false }),
   ])
@@ -460,20 +471,32 @@ function submitCorrection() {
   if (correction.value && reason) return updatePt(correction.value.seat.id, correction.value.attended, reason)
 }
 
+/** Seats with a write in flight; the value is the roll call being saved, if it is one. */
+const seatSaving = ref(new Map<string, boolean | undefined>())
+const correcting = computed(() => !!correction.value && seatSaving.value.has(correction.value.seat.id))
+
+function patchSeats(ids: string[], patch: Partial<CoachPtSession>) {
+  ptSessions.value = ptSessions.value.map(seat => ids.includes(seat.id) ? { ...seat, ...patch } : seat)
+}
+
 async function updatePt(id: string, attended: boolean, reason?: string) {
-  if (ptBusy.value) return
-  ptBusy.value = true
+  if (seatSaving.value.has(id)) return
+  const name = ptSessions.value.find(seat => seat.id === id)?.memberName
+  seatSaving.value.set(id, attended)
   try {
-    await pt.attendance(id, attended, reason)
+    const saved = await pt.attendance(id, attended, reason) as Partial<CoachPtSession> | undefined
     toast.success('已儲存點名')
-    correction.value = null
-    await loadSchedule()
+    if (correction.value?.seat.id === id) correction.value = null
+    patchSeats([id], saved?.status
+      ? { status: saved.status, attendanceMethod: saved.attendanceMethod, attendanceCorrectedAt: saved.attendanceCorrectedAt }
+      : { status: attended ? 'COMPLETED' : 'NO_SHOW' })
+    void loadSchedule()
   } catch (e) {
     const refused = (e as { data?: { error?: string } }).data?.error
-    toast.error(refused || '更新教練課失敗')
+    toast.error(`${name}：${refused || '更新教練課失敗'}`)
     // The seat changed on the server: show its real status, so the next tap can be a correction.
-    if (refused) await loadSchedule()
-  } finally { ptBusy.value = false }
+    if (refused) void loadSchedule()
+  } finally { seatSaving.value.delete(id) }
 }
 
 function started(session: CoachPtSession) {
@@ -483,9 +506,14 @@ function started(session: CoachPtSession) {
 const recordSeat = ref<CoachPtSession | null>(null)
 const signSeat = ref<CoachPtSession | null>(null)
 
-function closeSignature(changed: boolean) {
+async function closeSignature(changed: boolean) {
+  const id = signSeat.value?.id
   signSeat.value = null
-  if (changed) return loadSchedule()
+  if (!changed || !id) return
+  // The sheet does not say what was saved, so the seat stays locked until the reload shows it.
+  seatSaving.value.set(id, undefined)
+  try { await loadSchedule() }
+  finally { seatSaving.value.delete(id) }
 }
 
 const addTarget = ref<PtLesson | null>(null)
@@ -508,7 +536,7 @@ async function addPartners() {
     })
     toast.success('已補加夥伴並通知學員')
     closeAddModal()
-    await loadSchedule()
+    void loadSchedule()
   } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error || '補加夥伴失敗') }
   finally { ptBusy.value = false }
 }
@@ -573,8 +601,11 @@ async function confirmCancelPt() {
   try {
     const res = await pt.cancel(target.id, cancelReason.value, { following: cancelFollowing.value, wholeGroup: wholeGroup.value, preview: false })
     toast.success(cancelFollowing.value ? `已取消 ${res.dates.length} 堂教練課` : '已取消教練課')
+    const gone = ptSessions.value.filter(seat => seat.id === target.id || (wholeGroup.value && target.groupId &&
+      seat.groupId === target.groupId && seat.sessionDate === target.sessionDate && seat.startTime === target.startTime))
     closeCancelModal()
-    await loadSchedule()
+    patchSeats(gone.filter(seat => seat.status === 'BOOKED').map(seat => seat.id), { status: 'CANCELLED' })
+    void loadSchedule()
   } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error || '取消教練課失敗') }
   finally { ptBusy.value = false }
 }

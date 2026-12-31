@@ -24,7 +24,8 @@ const page = ref(1)
 const hasMore = ref(false)
 const loading = ref(false)
 const error = ref('')
-const reading = ref<string | null>(null)
+// id -> the time shown while the server has not answered yet
+const reading = new Map<string, string>()
 const dateFormatter = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Taipei' })
 
 let loadSeq = 0
@@ -38,7 +39,7 @@ async function load(target = 1) {
       headers: getAuthHeader(), query: { page: target },
     })
     if (seq !== loadSeq) return
-    notices.value = response.data
+    notices.value = response.data.map(row => reading.has(row.id) ? { ...row, readAt: reading.get(row.id)! } : row)
     hasMore.value = response.hasMore
     page.value = target
   } catch {
@@ -50,18 +51,20 @@ async function load(target = 1) {
 }
 
 async function markRead(notice: Notice) {
-  if (reading.value) return
+  const { id } = notice
+  if (reading.has(id)) return
   error.value = ''
-  reading.value = notice.id
+  const readAt = new Date().toISOString()
+  reading.set(id, readAt)
+  notice.readAt = readAt
   try {
-    const { data } = await sessionFetch<{ data: { readAt: string } }>(`${url}/${notice.id}/read`, {
-      method: 'POST', headers: getAuthHeader(),
-    })
-    notice.readAt = data.readAt
+    await sessionFetch(`${url}/${id}/read`, { method: 'POST', headers: getAuthHeader() })
   } catch {
+    const row = notices.value.find(item => item.id === id)
+    if (row) row.readAt = null
     error.value = '無法標記已讀，請稍後再試。'
   } finally {
-    reading.value = null
+    reading.delete(id)
   }
 }
 
@@ -87,7 +90,7 @@ onMounted(() => load())
           <p>{{ notice.message }}</p>
           <time v-if="notice.createdAt" :datetime="notice.createdAt">{{ dateFormatter.format(new Date(notice.createdAt)) }}</time>
         </div>
-        <button v-if="!notice.readAt" type="button" class="btn" :disabled="Boolean(reading)" @click="markRead(notice)">標記已讀</button>
+        <button v-if="!notice.readAt" type="button" class="btn" @click="markRead(notice)">標記已讀</button>
       </li>
     </ul>
     <button v-if="error" type="button" class="btn" :disabled="loading" @click="load(page)">重新載入</button>
