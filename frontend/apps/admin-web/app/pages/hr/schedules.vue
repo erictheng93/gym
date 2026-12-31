@@ -276,16 +276,21 @@ const handleAssign = async () => {
 
   isAssigning.value = true
   try {
-    await batchAssignShift({
+    const { assigned, failedIds, error } = await batchAssignShift({
       employeeIds: selectedEmployees.value,
       shiftScheduleId: assigningSchedule.value.id,
       effectiveDate: assignEffectiveDate.value
     })
 
     // Refresh assigned employees
-    assignedEmployees.value = await fetchShiftEmployees(assigningSchedule.value.id)
-    selectedEmployees.value = []
-    useToast().success(MESSAGES.SUCCESS.SCHEDULE_ASSIGNED)
+    selectedEmployees.value = failedIds
+    if (assigned.length) assignedEmployees.value = await fetchShiftEmployees(assigningSchedule.value.id)
+    if (failedIds.length) {
+      const reason = apiErrorMessage(error, MESSAGES.ERRORS.SCHEDULE_ASSIGN_FAILED)
+      useToast().error(assigned.length ? `已指派 ${assigned.length} 位，${failedIds.length} 位失敗：${reason}` : reason)
+    } else {
+      useToast().success(MESSAGES.SUCCESS.SCHEDULE_ASSIGNED)
+    }
   } catch (error) {
     console.error('Failed to assign employees:', error)
     useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.SCHEDULE_ASSIGN_FAILED))

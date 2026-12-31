@@ -117,8 +117,8 @@ const saveEdits = async () => {
     const result = await updateCampaign(campaignId.value, {
       name: editForm.value.name,
       description: editForm.value.description,
-      budget: editForm.value.budget === null || editForm.value.budget === '' ? undefined : Number(editForm.value.budget),
-      actualCost: editForm.value.actualCost === null || editForm.value.actualCost === '' ? undefined : Number(editForm.value.actualCost)
+      budget: editForm.value.budget === null || editForm.value.budget === '' ? '' : Number(editForm.value.budget),
+      actualCost: editForm.value.actualCost === null || editForm.value.actualCost === '' ? '' : Number(editForm.value.actualCost)
     })
     if (!result) return
     toast.success('活動更新成功')

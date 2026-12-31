@@ -7,7 +7,7 @@ import Layout from './default.vue'
 async function sidebar(role: string, path = '/', permissions: unknown = ['members', 'contracts', 'payments', 'branches', 'plans', 'checkin', 'classes']) {
   // The setup file's global Vue is a second copy whose computeds this component's renderer does not unwrap
   for (const [k, v] of Object.entries(Vue)) vi.stubGlobal(k, v)
-  vi.stubGlobal('useAuth', () => ({ user: ref({ role, permissions, tenantId: 't' }), logout: vi.fn() }))
+  vi.stubGlobal('useAuth', () => ({ user: ref({ role, permissions, tenantId: 't' }), logout: vi.fn(), isLoggingOut: ref(false) }))
   vi.stubGlobal('useTheme', () => ({ isDark: ref(false), toggleTheme: vi.fn() }))
   vi.stubGlobal('useRoute', () => ({ path }))
   vi.stubGlobal('useTenant', () => ({ tenantInfo: ref({ id: 't' }), fetchTenantInfo: vi.fn(), groupClassesEnabled: ref(true) }))

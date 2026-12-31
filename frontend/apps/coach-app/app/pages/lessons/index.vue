@@ -182,7 +182,7 @@ const goToPlan = (id: string) => {
   router.push(`/lessons/${id}`)
 }
 
-const getDifficultyIconClass = (difficulty: string | undefined) => {
+const getDifficultyIconClass = (difficulty: string | null | undefined) => {
   return DIFFICULTY_ICON_CLASSES[difficulty || ''] || 'tone-sky'
 }
 

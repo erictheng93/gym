@@ -62,7 +62,7 @@ const handleUpdateProgress = async () => {
 
     const result = await updateGoal(goal.value.id, {
       current_value: currentValue,
-      notes: updateForm.notes.trim() || undefined,
+      notes: updateForm.notes.trim(),
     })
 
     if (result.success) {

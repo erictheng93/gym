@@ -14,6 +14,8 @@ const operationLabels: Record<string, string> = {
 const DB_VERSION = 1
 // Retryable failures are dropped only past maxRetries AND this age, so an outage or deploy cannot discard work
 const MIN_GIVE_UP_AGE_MS = 24 * 60 * 60 * 1000
+// As long as the refresh cookie: after that, whoever left the queue behind is not coming back to it
+const FOREIGN_QUEUE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const STORES = {
   cache: 'cache',
   queue: 'pending_requests',
@@ -129,7 +131,12 @@ const generateId = (): string => {
  * Factory that creates an offline sync composable scoped to a specific app/db
  */
 export const createOfflineSync = (config: OfflineSyncConfig) => {
-  const { dbName, stateKeyPrefix, getAuthHeaders } = config
+  const { dbName, stateKeyPrefix, getAuthHeaders, getOwner } = config
+  /** Whether a queued request belongs to the account signed in now. Read the owner once: it comes from cookies. */
+  const ownFilter = () => {
+    const owner = getOwner()
+    return (request: QueuedRequest) => (request.owner ?? null) === owner
+  }
 
   return () => {
     const sessionFetch: ReturnType<NonNullable<OfflineSyncConfig['getFetch']>> = config.getFetch?.() ?? ((url, options) => $fetch(url, options))
@@ -171,14 +178,19 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
     }
 
     const loadPendingCount = async () => {
+      const isOwn = ownFilter()
       try {
         const db = await initDB(dbName)
-        const tx = db.transaction(STORES.queue, 'readonly')
+        const tx = db.transaction(STORES.queue, 'readwrite')
         const store = tx.objectStore(STORES.queue)
-        const countRequest = store.count()
+        const read = store.getAll()
 
-        countRequest.onsuccess = () => {
-          pendingCount.value = countRequest.result
+        read.onsuccess = () => {
+          const rows = read.result as QueuedRequest[]
+          for (const row of rows) {
+            if (!isOwn(row) && Date.now() - row.timestamp > FOREIGN_QUEUE_TTL_MS) store.delete(row.id)
+          }
+          pendingCount.value = rows.filter(isOwn).length
           if (isOnline.value && pendingCount.value > 0) syncPendingRequests().catch(() => {})
         }
       } catch {
@@ -250,10 +262,12 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
       request: Omit<QueuedRequest, 'id' | 'timestamp' | 'retryCount'>,
       uniqueForOptimisticId = false
     ): Promise<string> => {
+      const owner = getOwner()
       const db = await initDB(dbName)
       const queuedRequest: QueuedRequest = {
         ...request,
         id: generateId(),
+        owner,
         timestamp: nextTimestamp(dbName),
         retryCount: 0,
       }
@@ -265,7 +279,7 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
         if (uniqueForOptimisticId && request.optimisticId) {
           const read = store.index('type').getAll(request.type)
           read.onsuccess = () => {
-            existing = (read.result as QueuedRequest[]).find(item => item.optimisticId === request.optimisticId)
+            existing = (read.result as QueuedRequest[]).find(item => item.optimisticId === request.optimisticId && item.owner === owner)
             if (!existing) store.add(queuedRequest)
           }
         } else {
@@ -295,6 +309,7 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
     }
 
     const getPendingRequests = async (): Promise<QueuedRequest[]> => {
+      const isOwn = ownFilter()
       const db = await initDB(dbName)
       return new Promise((resolve, reject) => {
         const tx = db.transaction(STORES.queue, 'readonly')
@@ -302,12 +317,21 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
         const index = store.index('timestamp')
         const request = index.getAll()
 
-        request.onsuccess = () => resolve(request.result)
+        request.onsuccess = () => resolve((request.result as QueuedRequest[]).filter(isOwn))
         request.onerror = () => reject(request.error)
       })
     }
 
+    /** The session ended by itself: stop sending, but keep the queue for when the same account signs in again. */
+    const suspendSync = () => {
+      activeSyncs.get(dbName)?.controller.abort()
+      activeSyncs.delete(dbName)
+      isSyncing.value = false
+    }
+
+    /** Deletes this account's queued requests; another account's stay until it signs in again. */
     const clearQueue = async (): Promise<void> => {
+      const isOwn = ownFilter()
       activeSyncs.get(dbName)?.controller.abort()
       try {
         const db = await initDB(dbName)
@@ -316,7 +340,10 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
           const store = tx.objectStore(STORES.queue)
           activeSyncs.delete(dbName)
           isSyncing.value = false
-          store.clear()
+          const read = store.getAll()
+          read.onsuccess = () => {
+            for (const row of read.result as QueuedRequest[]) if (isOwn(row)) store.delete(row.id)
+          }
 
           tx.oncomplete = () => {
             pendingCount.value = 0
@@ -683,6 +710,8 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
       getPendingRequests,
       syncPendingRequests,
       clearQueue,
+      suspendSync,
+      loadPendingCount,
       getCache,
       setCache,
       deleteCache,

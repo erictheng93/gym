@@ -257,14 +257,14 @@ const handleUpdate = async () => {
     const data = {
       title: form.value.title,
       is_template: form.value.is_template,
-      template_category: form.value.is_template ? form.value.template_category : undefined,
-      difficulty: (form.value.difficulty || undefined) as 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' | undefined,
+      template_category: form.value.is_template ? form.value.template_category || null : null,
+      difficulty: (form.value.difficulty || null) as 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' | null,
       duration_minutes: form.value.duration_minutes,
       objectives: form.value.objectives.filter(o => o.trim()),
       warmup_exercises: form.value.warmup_exercises,
       main_exercises: form.value.main_exercises,
       cooldown_exercises: form.value.cooldown_exercises,
-      notes: form.value.notes || undefined,
+      notes: form.value.notes || null,
     }
 
     const result = await updatePlan(route.params.id as string, data)

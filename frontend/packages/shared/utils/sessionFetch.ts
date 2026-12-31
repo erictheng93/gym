@@ -24,6 +24,12 @@ export function sessionIdentity(token: string | null | undefined) {
   }
 }
 
+/** Account id inside a token. Only separates local data per account; Hono verifies every token. */
+export function tokenSubject(token: string | null | undefined): string | null {
+  const identity = sessionIdentity(token)
+  return identity ? JSON.parse(identity)[1] : null
+}
+
 export function createSessionFetch(header: string, tokens: SessionTokens, expire: () => Promise<void>) {
   return async function sessionFetch<T>(url: string, options: NonNullable<Parameters<typeof $fetch>[1]> = {}): Promise<T> {
     const headers = new Headers(options.headers)

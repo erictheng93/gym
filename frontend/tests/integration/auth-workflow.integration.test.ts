@@ -86,7 +86,7 @@ describe('Auth workflow (useAuth + session storage)', () => {
     expect(mockReloadNuxtApp).toHaveBeenCalledWith({ path: '/login', force: true })
   })
 
-  it('logout still clears local state when the server call fails', async () => {
+  it('logout keeps the session when the server call fails, because the cookie still works', async () => {
     mockGlobalFetch.mockResolvedValueOnce(jsonResponse({ success: true, data: { user: apiUser, employee: null } }))
     const { login, logout, user, isAuthenticated } = useAuth()
     await login('admin@gym.com', 'pw')
@@ -94,10 +94,9 @@ describe('Auth workflow (useAuth + session storage)', () => {
     mockGlobalFetch.mockRejectedValueOnce(new Error('offline'))
     await logout()
 
-    expect(user.value).toBeNull()
-    expect(isAuthenticated.value).toBe(false)
-    expect(loadSession()).toBeNull()
-    expect(mockReloadNuxtApp).toHaveBeenCalledWith({ path: '/login', force: true })
+    expect(user.value).not.toBeNull()
+    expect(isAuthenticated.value).toBe(true)
+    expect(mockReloadNuxtApp).not.toHaveBeenCalled()
   })
 
   it('a rejected login leaves the user signed out and stores nothing', async () => {

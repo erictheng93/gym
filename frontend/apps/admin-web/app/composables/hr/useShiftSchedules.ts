@@ -226,15 +226,14 @@ export const useShiftSchedules = () => {
   }
 
   /**
-   * 取得班表的指派員工
+   * 取得班表的指派員工（包含尚未生效的指派，否則會被重複指派）
    */
   const fetchShiftEmployees = async (shiftScheduleId: string) => {
     const today = toLocalDateString()
 
     const result = await readItems<EmployeeShift>('employee_shifts', {
       filter: {
-        shift_schedule_id: shiftScheduleId,
-        effective_date_lte: today
+        shift_schedule_id: shiftScheduleId
       },
       limit: 1000
     })
@@ -293,7 +292,7 @@ export const useShiftSchedules = () => {
   }
 
   /**
-   * 批量指派班表給多個員工
+   * 批量指派班表給多個員工；部分失敗時回傳失敗的員工與第一個原因，已成功的不需重送
    */
   const batchAssignShift = async (data: {
     employeeIds: string[]
@@ -301,7 +300,7 @@ export const useShiftSchedules = () => {
     effectiveDate: string
     endDate?: string
   }) => {
-    const results = await Promise.all(
+    const results = await Promise.allSettled(
       data.employeeIds.map(employeeId =>
         assignShiftToEmployee({
           employeeId,
@@ -312,7 +311,12 @@ export const useShiftSchedules = () => {
       )
     )
 
-    return results
+    const rejected = results.find(result => result.status === 'rejected')
+    return {
+      assigned: results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []),
+      failedIds: data.employeeIds.filter((_, i) => results[i]!.status === 'rejected'),
+      error: rejected?.reason as unknown
+    }
   }
 
   /**

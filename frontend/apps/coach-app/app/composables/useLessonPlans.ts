@@ -201,10 +201,10 @@ export const useLessonPlans = () => {
       warmup_exercises: Exercise[]
       main_exercises: Exercise[]
       cooldown_exercises: Exercise[]
-      notes: string
+      notes: string | null
       is_template: boolean
-      template_category: string
-      difficulty: string
+      template_category: string | null
+      difficulty: string | null
       duration_minutes: number
       session_id: string
     }>
