@@ -514,7 +514,8 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
           }
 
           signal.throwIfAborted()
-          lastSyncAt.value = Date.now()
+          // Pages refetch on this: a run that settled nothing (retry every 15 s) must stay silent
+          if (result.synced || terminalIds.size) lastSyncAt.value = Date.now()
           result.success = result.failed === 0
         }
 

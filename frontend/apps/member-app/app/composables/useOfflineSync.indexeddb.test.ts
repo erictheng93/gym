@@ -108,6 +108,17 @@ describe('useOfflineSync with IndexedDB', () => {
       }
     })
 
+    it('announces a sync only when it settled something', async () => {
+      const sync = useOfflineSync()
+      await sync.queueCancelBooking('booking-1')
+      mockFetch.mockRejectedValueOnce({ status: 503 })
+      await sync.syncPendingRequests()
+      expect(sync.lastSyncAt.value).toBeNull()
+      mockFetch.mockResolvedValue({ success: true })
+      await sync.syncPendingRequests()
+      expect(sync.lastSyncAt.value).not.toBeNull()
+    })
+
     it('shares one database open across concurrent startup operations', async () => {
       const open = vi.spyOn(indexedDB, 'open')
       try {
