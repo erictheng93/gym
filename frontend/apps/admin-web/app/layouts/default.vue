@@ -2,7 +2,7 @@
 import { canOpenStaffPage } from '~/utils/staff-navigation'
 import { APP_NAME, MESSAGES } from '~/constants'
 
-const { user, logout } = useAuth()
+const { user, logout, isLoggingOut } = useAuth()
 const { isDark, toggleTheme } = useTheme()
 const route = useRoute()
 const { tenantInfo, fetchTenantInfo, groupClassesEnabled } = useTenant()
@@ -439,8 +439,8 @@ const userEmail = computed(() => {
           </div>
         </div>
         <div class="sb__row">
-          <button class="btn btn-tinted-gray sb__logout" :aria-label="MESSAGES.AUTH.LOGOUT" @click="logout">
-            <span>{{ MESSAGES.AUTH.LOGOUT }}</span>
+          <button class="btn btn-tinted-gray sb__logout" :aria-label="MESSAGES.AUTH.LOGOUT" :disabled="isLoggingOut" @click="logout">
+            <span>{{ isLoggingOut ? '登出中…' : MESSAGES.AUTH.LOGOUT }}</span>
           </button>
           <button class="icon-btn sb__theme" :aria-label="MESSAGES.A11Y.TOGGLE_THEME" @click="toggleTheme">
             <svg v-if="isDark" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">

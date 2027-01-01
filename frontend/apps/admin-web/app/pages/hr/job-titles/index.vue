@@ -20,7 +20,8 @@ const { jobTitles, isLoading, fetchJobTitles, deleteJobTitle } = useJobTitles()
 // Modal state
 const showDeleteModal = ref(false)
 const selectedJobTitle = ref<ApiJobTitle | null>(null)
-const isDeleting = ref(false)
+const deletingIds = ref(new Set<string>())
+const isDeleting = computed(() => !!selectedJobTitle.value && deletingIds.value.has(selectedJobTitle.value.id))
 
 // Load job titles
 onMounted(async () => {
@@ -40,18 +41,20 @@ const confirmDelete = (jobTitle: ApiJobTitle) => {
 
 // Handle delete
 const handleDelete = async () => {
-  if (!selectedJobTitle.value) return
+  const id = selectedJobTitle.value?.id
+  if (!id || deletingIds.value.has(id)) return
 
-  isDeleting.value = true
+  deletingIds.value.add(id)
   try {
     // deleteJobTitle toasts the backend's reason (e.g. 403 for non-admins) and returns false
-    if (!(await deleteJobTitle(selectedJobTitle.value.id))) return
+    if (!(await deleteJobTitle(id))) return
     useToast().success(MESSAGES.SUCCESS.JOB_TITLE_DELETED)
-    showDeleteModal.value = false
-    selectedJobTitle.value = null
-    await fetchJobTitles()
+    if (selectedJobTitle.value?.id === id) {
+      showDeleteModal.value = false
+      selectedJobTitle.value = null
+    }
   } finally {
-    isDeleting.value = false
+    deletingIds.value.delete(id)
   }
 }
 
@@ -97,7 +100,7 @@ const getPermissionCount = (jobTitle: ApiJobTitle) => {
     <!-- Content -->
     <div class="page-content">
       <!-- Loading State -->
-      <div v-if="isLoading" class="bento" aria-busy="true">
+      <div v-if="isLoading && jobTitles.length === 0" class="bento" aria-busy="true">
         <div v-for="n in 3" :key="n" class="card card-pad span-4 jt-skeleton">
           <div class="skeleton jt-skeleton__ic" />
           <div class="skeleton jt-skeleton__line" />
@@ -119,7 +122,7 @@ const getPermissionCount = (jobTitle: ApiJobTitle) => {
       </div>
 
       <!-- Job Titles Grid -->
-      <div v-else class="bento">
+      <div v-else class="bento" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
         <section
           v-for="(jobTitle, index) in jobTitles"
           :key="jobTitle.id"

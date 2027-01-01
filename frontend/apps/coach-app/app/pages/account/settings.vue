@@ -30,10 +30,14 @@ async function saveContact() {
   }
 }
 
+const loggingOut = ref(false)
 async function signOut() {
+  if (loggingOut.value) return
   const warning = useOfflineSync().pendingLogoutWarning()
   if (warning && !confirm(warning)) return
-  await logout()
+  loggingOut.value = true
+  try { await logout() }
+  finally { loggingOut.value = false }
 }
 </script>
 
@@ -53,7 +57,7 @@ async function signOut() {
     <div class="list">
       <NuxtLink to="/account/change-password" class="list-row list-row--interactive">變更密碼</NuxtLink>
     </div>
-    <button type="button" class="btn btn-danger" @click="signOut">登出</button>
+    <button type="button" class="btn btn-danger" :disabled="loggingOut" @click="signOut">{{ loggingOut ? '登出中…' : '登出' }}</button>
   </div>
 </template>
 

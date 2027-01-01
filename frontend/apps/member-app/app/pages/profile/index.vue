@@ -126,17 +126,19 @@ const saveEdit = async () => {
     return
   }
 
+  // updateProfile shows the new values before the server answers
   isSaving.value = true
+  isEditing.value = false
+  profileForm.clearErrors()
   try {
     await updateProfile(changed)
 
     toast.success('資料已更新')
-    isEditing.value = false
-    profileForm.clearErrors()
-
     // 重新載入資料（單次 GET /api/member/me 同時同步 profile 與 session member）
-    await loadMemberDetail()
+    void loadMemberDetail()
   } catch (error) {
+    // The form opens again with the typed values
+    isEditing.value = true
     handleError(error, { fallbackMessage: '更新資料失敗' })
   } finally {
     isSaving.value = false
@@ -166,9 +168,14 @@ const onPhoneChanged = async () => {
 }
 
 // 登出
+const isLoggingOut = ref(false)
 const handleLogout = async () => {
-  if (confirm(useOfflineSync().pendingLogoutWarning() ?? '確定要登出嗎？')) {
+  if (isLoggingOut.value || !confirm(useOfflineSync().pendingLogoutWarning() ?? '確定要登出嗎？')) return
+  isLoggingOut.value = true
+  try {
     await logout()
+  } finally {
+    isLoggingOut.value = false
   }
 }
 
@@ -285,7 +292,7 @@ onMounted(() => {
           </span>
         </header>
 
-        <section v-if="isLoadingDetail" class="card stats rise" style="--i: 1" aria-label="會員概況">
+        <section v-if="isLoadingDetail && !memberDetail" class="card stats rise" style="--i: 1" aria-label="會員概況">
           <div>
             <SkeletonLoader width="60px" height="20px" radius="4px" />
             <span>會員年資</span>
@@ -317,7 +324,7 @@ onMounted(() => {
       <div class="main">
         <div class="sh rise" style="--i: 2">
           <h2>個人資料</h2>
-          <button v-if="!isEditing && !isChangingPhone && !isChangingEmail" class="btn btn-secondary" type="button" :disabled="!memberDetail" @click="startEdit">
+          <button v-if="!isEditing && !isChangingPhone && !isChangingEmail" class="btn btn-secondary" type="button" :disabled="!memberDetail || isSaving" @click="startEdit">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
             編輯
           </button>
@@ -424,13 +431,10 @@ onMounted(() => {
           </div>
 
           <div class="edit-actions">
-            <button class="btn btn-tinted-gray btn-large" :disabled="isSaving" @click="cancelEdit">
+            <button class="btn btn-tinted-gray btn-large" @click="cancelEdit">
               取消
             </button>
-            <button class="btn btn-primary btn-large" :disabled="isSaving" @click="saveEdit">
-              <span v-if="!isSaving">儲存</span>
-              <span v-else class="spin" />
-            </button>
+            <button class="btn btn-primary btn-large" @click="saveEdit">儲存</button>
           </div>
 
           <p class="edit-hint">
@@ -480,9 +484,9 @@ onMounted(() => {
         </nav>
 
         <div class="list out rise" style="--i: 8">
-          <button class="list-row list-row--interactive logout-row" type="button" @click="handleLogout">
+          <button class="list-row list-row--interactive logout-row" type="button" :disabled="isLoggingOut" @click="handleLogout">
             <span class="tile tile--red"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg></span>
-            <span class="list-row__main"><span class="list-row__title">登出</span></span>
+            <span class="list-row__main"><span class="list-row__title">{{ isLoggingOut ? '登出中…' : '登出' }}</span></span>
           </button>
         </div>
         <p class="ver">Gym Nexus v1.0.0</p>

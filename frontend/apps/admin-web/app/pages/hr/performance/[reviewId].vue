@@ -18,6 +18,7 @@ const formatDate = (dateStr: string | null) => {
  * 績效考核詳情頁面
  */
 import { usePerformance, useHrAccess } from '~/composables/hr'
+import type { ReviewRecord } from '~/composables/hr/usePerformance'
 import { apiErrorMessage } from '~/utils/api-error'
 
 definePageMeta({
@@ -43,6 +44,12 @@ const {
   getStatusVariant,
   getReviewTypeLabel
 } = usePerformance()
+
+// currentReview outlives the page: never show the previous person's review
+if (currentReview.value?.id !== reviewId.value) currentReview.value = null
+
+// The write in flight; all the review's actions wait for it
+const busy = ref<'' | 'save' | 'submit' | 'approve' | 'reject'>('')
 
 const isEditing = ref(false)
 const editForm = ref({
@@ -79,25 +86,49 @@ const canDecide = computed(() => canDecideReviews.value && currentReview.value?.
   && !currentReview.value.created_by_me
   && (!user.value?.employeeId || currentReview.value.reviewer_id !== user.value.employeeId))
 
+// Show what the write returned; it carries every field that a write can change
+const applyRecord = (record: ReviewRecord) => {
+  const review = currentReview.value
+  if (!review || review.id !== record.id) return
+  Object.assign(review, {
+    status: record.status ?? review.status,
+    score: record.overallScore == null ? null : Number(record.overallScore),
+    comments: record.reviewerComments,
+    improvement_plan: record.improvementPlan,
+    reviewer_id: record.reviewerId
+  })
+  syncEditForm()
+}
+
+const runWrite = async (action: 'save' | 'submit' | 'approve' | 'reject', write: () => Promise<ReviewRecord>,
+  done: string, failed: string) => {
+  if (busy.value) return false
+  busy.value = action
+  try {
+    applyRecord(await write())
+    toast.success(done)
+    return true
+  } catch (error) {
+    toast.error(apiErrorMessage(error, failed))
+    return false
+  } finally {
+    busy.value = ''
+  }
+}
+
 // Save edits
 const saveEdits = async () => {
-  try {
-    await updateReview(reviewId.value, {
-      score: editForm.value.score !== null && String(editForm.value.score) !== '' ? Number(editForm.value.score) : null,
-      comments: editForm.value.comments,
-      improvement_plan: editForm.value.improvement_plan
-    })
-    toast.success('考核更新成功')
-    isEditing.value = false
-    await fetchReview(reviewId.value)
-    syncEditForm()
-  } catch (error) {
-    toast.error(apiErrorMessage(error, '更新失敗'))
-  }
+  const saved = await runWrite('save', () => updateReview(reviewId.value, {
+    score: editForm.value.score !== null && String(editForm.value.score) !== '' ? Number(editForm.value.score) : null,
+    comments: editForm.value.comments,
+    improvement_plan: editForm.value.improvement_plan
+  }), '考核更新成功', '更新失敗')
+  if (saved) isEditing.value = false
 }
 
 // Submit for approval
 const handleSubmit = async () => {
+  if (busy.value) return
   const confirmed = await confirm({
     title: '提交審核',
     message: '確定要提交此考核嗎？提交後無法再修改。',
@@ -105,19 +136,12 @@ const handleSubmit = async () => {
     confirmVariant: 'primary'
   })
 
-  if (!confirmed) return
-
-  try {
-    await submitReview(reviewId.value)
-    toast.success('考核已提交')
-    await fetchReview(reviewId.value)
-  } catch (error) {
-    toast.error(apiErrorMessage(error, '提交失敗'))
-  }
+  if (confirmed) await runWrite('submit', () => submitReview(reviewId.value), '考核已提交', '提交失敗')
 }
 
 // Approve review
 const handleApprove = async () => {
+  if (busy.value) return
   const confirmed = await confirm({
     title: '核准考核',
     message: '確定要核准此考核嗎？',
@@ -125,15 +149,7 @@ const handleApprove = async () => {
     confirmVariant: 'primary'
   })
 
-  if (!confirmed) return
-
-  try {
-    await approveReview(reviewId.value)
-    toast.success('考核已核准')
-    await fetchReview(reviewId.value)
-  } catch (error) {
-    toast.error(apiErrorMessage(error, '核准失敗'))
-  }
+  if (confirmed) await runWrite('approve', () => approveReview(reviewId.value), '考核已核准', '核准失敗')
 }
 
 // Reject review
@@ -146,14 +162,9 @@ const handleReject = async () => {
     return
   }
 
-  try {
-    await rejectReview(reviewId.value, rejectReason.value)
-    toast.success('考核已退回')
+  if (await runWrite('reject', () => rejectReview(reviewId.value, rejectReason.value), '考核已退回', '退回失敗')) {
     showRejectModal.value = false
     rejectReason.value = ''
-    await fetchReview(reviewId.value)
-  } catch (error) {
-    toast.error(apiErrorMessage(error, '退回失敗'))
   }
 }
 
@@ -198,19 +209,19 @@ const typeBadge: Record<string, string> = { MONTHLY: 'badge-info', QUARTERLY: 'b
     >
       <template #actions>
         <template v-if="canEditDraft">
-          <button class="btn btn-secondary" @click="isEditing = !isEditing">
+          <button class="btn btn-secondary" :disabled="!!busy || isLoading" @click="isEditing = !isEditing">
             {{ isEditing ? '取消編輯' : '編輯' }}
           </button>
-          <button class="btn btn-primary" @click="handleSubmit">
-            提交審核
+          <button class="btn btn-primary" :disabled="!!busy" @click="handleSubmit">
+            {{ busy === 'submit' ? '提交中…' : '提交審核' }}
           </button>
         </template>
         <template v-if="canDecide">
-          <button class="btn btn-danger" @click="showRejectModal = true">
+          <button class="btn btn-danger" :disabled="!!busy" @click="showRejectModal = true">
             退回
           </button>
-          <button class="btn btn-primary" @click="handleApprove">
-            核准
+          <button class="btn btn-primary" :disabled="!!busy" @click="handleApprove">
+            {{ busy === 'approve' ? '核准中…' : '核准' }}
           </button>
         </template>
       </template>
@@ -223,7 +234,7 @@ const typeBadge: Record<string, string> = { MONTHLY: 'badge-info', QUARTERLY: 'b
       icon="alert-circle"
     />
 
-    <LoadingState v-else-if="isLoading" />
+    <LoadingState v-else-if="isLoading && !currentReview" />
 
     <template v-else-if="currentReview">
       <div class="bento">
@@ -370,7 +381,7 @@ const typeBadge: Record<string, string> = { MONTHLY: 'badge-info', QUARTERLY: 'b
 
         <div v-if="isEditing" class="edit-actions span-12">
           <button class="btn btn-secondary" @click="isEditing = false">取消</button>
-          <button class="btn btn-primary" @click="saveEdits">儲存變更</button>
+          <button class="btn btn-primary" :disabled="!!busy" @click="saveEdits">{{ busy === 'save' ? '儲存中…' : '儲存變更' }}</button>
         </div>
       </div>
     </template>
@@ -398,7 +409,7 @@ const typeBadge: Record<string, string> = { MONTHLY: 'badge-info', QUARTERLY: 'b
       />
       <template #footer>
         <button class="btn btn-secondary" @click="showRejectModal = false">取消</button>
-        <button class="btn btn-danger" @click="handleReject">確定退回</button>
+        <button class="btn btn-danger" :disabled="!!busy" @click="handleReject">{{ busy === 'reject' ? '退回中…' : '確定退回' }}</button>
       </template>
     </AppModal>
   </PageContainer>

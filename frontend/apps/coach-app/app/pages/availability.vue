@@ -30,7 +30,9 @@ const weeklyByDay = computed(() => {
 const timeOff = ref<string[]>([])
 const offDate = ref('')
 const ready = ref(false)
-const busy = ref(false)
+const busy = ref<'' | 'hours' | 'off'>('')
+// Days whose removal is still in flight: adding one again now could be undone by it.
+const removing = ref(new Set<string>())
 const message = ref('')
 
 async function load() {
@@ -43,26 +45,33 @@ async function load() {
     ready.value = true
   } catch { message.value = '無法載入教練時段，請重試。' }
 }
-async function save(action: () => Promise<unknown>, done: () => void) {
+async function save(kind: 'hours' | 'off', action: () => Promise<unknown>, done: () => void) {
   if (busy.value) return
-  busy.value = true
+  busy.value = kind
   message.value = ''
   try {
     const affected = (await action() as { affectedSessions?: number } | undefined)?.affectedSessions
     done()
     if (affected) toast.warning(`仍有 ${affected} 堂已成立的教練課，已通知學員；如不上課請到行事曆取消。`)
   } catch (e) { message.value = (e as { data?: { error?: string } }).data?.error || '儲存失敗，請重試。' }
-  finally { busy.value = false }
+  finally { busy.value = '' }
 }
 function addOff() {
   const date = offDate.value
-  return save(() => pt.addDayOff(date), () => {
+  if (removing.value.has(date)) return
+  return save('off', () => pt.addDayOff(date), () => {
     timeOff.value = [...new Set([...timeOff.value, date])].sort()
     offDate.value = ''
   })
 }
-function removeOff(date: string) {
-  return save(() => pt.removeDayOff(date), () => { timeOff.value = timeOff.value.filter(d => d !== date) })
+async function removeOff(date: string) {
+  removing.value.add(date)
+  timeOff.value = timeOff.value.filter(d => d !== date)
+  try { await pt.removeDayOff(date) }
+  catch (e) {
+    timeOff.value = [...new Set([...timeOff.value, date])].sort()
+    toast.error((e as { data?: { error?: string } }).data?.error || '恢復開放失敗，請重試。')
+  } finally { removing.value.delete(date) }
 }
 onMounted(load)
 </script>
@@ -73,9 +82,9 @@ onMounted(load)
     <p v-if="message" role="alert">{{ message }}</p>
     <button v-if="!ready && message" class="btn btn-secondary" @click="load">重新載入</button>
     <div v-if="ready" class="pt-grid">
-      <form class="card card-pad" @submit.prevent="save(() => pt.saveHours(weekly), () => toast.success('已儲存每週時段'))">
+      <form class="card card-pad" @submit.prevent="save('hours', () => pt.saveHours(weekly), () => toast.success('已儲存每週時段'))">
         <h2>每週固定時段</h2>
-        <fieldset v-for="(day, dayOfWeek) in days" :key="day" :disabled="busy">
+        <fieldset v-for="(day, dayOfWeek) in days" :key="day" :disabled="!!busy">
           <legend>{{ day }}</legend>
           <div v-for="(hour, i) in weeklyByDay.get(dayOfWeek) || []" :key="i" class="hours-row">
             <select v-model="hour.startTime" :aria-label="day + '開始時間'"><option v-for="t in startTimes" :key="t">{{ t }}</option></select>
@@ -89,16 +98,16 @@ onMounted(load)
           </div>
           <button type="button" class="btn btn-secondary btn-small" @click="addHours(dayOfWeek)">新增時段</button>
         </fieldset>
-        <button class="btn btn-primary" :disabled="busy">儲存每週時段</button>
+        <button class="btn btn-primary" :disabled="!!busy">{{ busy === 'hours' ? '儲存中…' : '儲存每週時段' }}</button>
       </form>
       <section class="card card-pad">
         <h2>不開放日</h2>
         <form class="hours-row" @submit.prevent="addOff">
           <input v-model="offDate" type="date" aria-label="不開放日期" required>
-          <button class="btn btn-secondary" :disabled="busy || !offDate">新增</button>
+          <button class="btn btn-secondary" :disabled="!!busy || !offDate || removing.has(offDate)">{{ busy === 'off' ? '新增中…' : '新增' }}</button>
         </form>
         <div v-for="date in timeOff" :key="date" class="hours-row">
-          <time>{{ date }}</time><button class="btn btn-secondary btn-small" :disabled="busy" @click="removeOff(date)">恢復開放</button>
+          <time>{{ date }}</time><button class="btn btn-secondary btn-small" @click="removeOff(date)">恢復開放</button>
         </div>
       </section>
     </div>

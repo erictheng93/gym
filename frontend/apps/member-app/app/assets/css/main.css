@@ -94,3 +94,6 @@ html, body {
 @media (min-width: 768px) {
   .form-actions { bottom: 0; } /* no tab bar to clear beside the sidebar */
 }
+
+/* Content that stays on screen while it is fetched again. The delay hides fast reloads completely. */
+.is-refreshing { opacity: .55; transition: opacity var(--duration-normal, 250ms) var(--ease-out, ease-out) 200ms; }

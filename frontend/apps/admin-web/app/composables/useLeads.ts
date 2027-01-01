@@ -121,6 +121,8 @@ export const useLeads = () => {
   const leads = useState<Lead[]>('leads', () => [])
   const isLoading = useState('leads_loading', () => false)
   const totalCount = useState('leads_total', () => 0)
+  // The query the rows on screen belong to
+  const shownKey = useState('leads_key', () => '')
 
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateLeadReads = () => {
@@ -155,12 +157,15 @@ export const useLeads = () => {
 
         leads.value = response.data || []
         totalCount.value = Number(response.pagination?.total ?? leads.value.length)
+        shownKey.value = key
       } catch (error) {
         if (!isCurrent()) return
         handleError(error, {
           context: 'useLeads.fetchLeads',
           customMessage: apiErrorMessage(error, '取得潛在客戶列表失敗')
         })
+        // A failed reload keeps its rows; rows of another query must not pose as the result
+        if (shownKey.value === key) return
         leads.value = []
         totalCount.value = 0
       } finally {

@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import Hours from './availability.vue'
 import Student from './students/[id].vue'
@@ -117,4 +117,72 @@ it('limits partners to the remaining seats and sends only the selected students'
   expect(fetch).toHaveBeenCalledWith('/api/coach/pt/sessions', expect.objectContaining({
     body: { memberId: 'm', sessionDate: '2030-01-01', startTime: '09:00', branchId: home.id, groupSize: 2, partnerIds: ['b'] },
   }))
+})
+
+const bare = () => ({ id: 'm', full_name: '學員', join_date: '2026-01-01', assigned_at: '2026-01-02', contracts: [], goals: [], measurements: [], notes: [] })
+
+async function notesPage(createNote: () => Promise<unknown>) {
+  setup()
+  vi.stubGlobal('reactive', reactive)
+  vi.stubGlobal('useRoute', () => ({ params: { id: 'm' } }))
+  vi.stubGlobal('useRouter', () => ({}))
+  vi.stubGlobal('useStudents', () => ({ detailError: ref(null), getStudent: async () => bare(), createNote }))
+  const page = mount(Student)
+  await flushPromises()
+  await page.findAll('button').find(b => b.text() === '筆記' && b.classes('qb'))!.trigger('click')
+  await page.findAll('.segmented button').find(b => b.text() === '筆記')!.trigger('click')
+  await page.get('#note-content').setValue('深蹲進步')
+  await page.get('.sheet form').trigger('submit')
+  return page
+}
+
+it('shows a new note at once and keeps it when the server confirms', async () => {
+  let finish!: (v: unknown) => void
+  const page = await notesPage(() => new Promise(resolve => { finish = resolve }))
+  expect(page.find('.sheet').exists()).toBe(false)
+  expect(page.get('.note-text').text()).toBe('深蹲進步')
+  finish({ success: true, data: { id: 'n1', content: '深蹲進步', note_type: 'PROGRESS' } })
+  await flushPromises()
+  expect(page.findAll('.note-text')).toHaveLength(1)
+})
+
+it('takes a refused note away and reopens the form with the text', async () => {
+  const page = await notesPage(async () => ({ success: false, message: '新增筆記失敗' }))
+  await flushPromises()
+  expect(page.find('.note-text').exists()).toBe(false)
+  expect(page.get<HTMLTextAreaElement>('#note-content').element.value).toBe('深蹲進步')
+})
+
+it('keeps the chosen time and contract when a booking is refused and the slot is still free', async () => {
+  setup()
+  const pack = { id: 'pack', status: 'ACTIVE', plan_type: 'COUNT_BASED', plan_name: '十堂', contract_no: 'P1', start_date: '2026-01-01', end_date: '2026-03-12', remaining_counts: 3 }
+  vi.stubGlobal('useRoute', () => ({ params: { id: 'm' } }))
+  vi.stubGlobal('useRouter', () => ({}))
+  vi.stubGlobal('useStudents', () => ({ detailError: ref(null), getStudent: async () => ({ ...bare(), contracts: [pack] }) }))
+  const page = mount(Student)
+  await flushPromises()
+  await page.get('.pt-book input').setValue('2030-01-01')
+  await flushPromises()
+  const [time, contract] = [() => page.findAll<HTMLSelectElement>('.pt-book select')[0]!, () => page.findAll<HTMLSelectElement>('.pt-book select').at(-1)!]
+  await time().setValue('09:00')
+  await contract().setValue('pack')
+  fetch.mockRejectedValueOnce({ data: { error: '代訂失敗' } })
+  await page.get('.pt-book form').trigger('submit')
+  await flushPromises()
+  expect(time().element.value).toBe('09:00')
+  expect(contract().element.value).toBe('pack')
+})
+
+it('removes a day off at once and puts it back in order when refused', async () => {
+  setup()
+  fetch.mockResolvedValueOnce({ data: { weekly: [], branches: [home], timeOff: ['2030-01-01', '2030-01-02'] } })
+  const page = mount(Hours)
+  await flushPromises()
+  let refuse!: (e: unknown) => void
+  fetch.mockReturnValueOnce(new Promise((_, reject) => { refuse = reject }))
+  await page.findAll('button').find(b => b.text() === '恢復開放')!.trigger('click')
+  expect(page.findAll('time').map(t => t.text())).toEqual(['2030-01-02'])
+  refuse(new Error('nope'))
+  await flushPromises()
+  expect(page.findAll('time').map(t => t.text())).toEqual(['2030-01-01', '2030-01-02'])
 })

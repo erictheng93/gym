@@ -159,3 +159,31 @@ it('shows only the first 5 upcoming bookings when there are more than 5, with an
   expect(toggle.attributes('aria-expanded')).toBe('true')
   six.unmount()
 })
+
+it('reports a booking failure after the sheet was closed', async () => {
+  for (const [name, value] of Object.entries({ computed, onBeforeUnmount, onMounted, watch, definePageMeta: vi.fn() })) vi.stubGlobal(name, value)
+  vi.stubGlobal('useMemberAuth', () => ({ member: ref({ id: 'm', group_classes_enabled: true }) }))
+  const session = { id: 's', session_date: '2099-01-01', start_time: '10:00', current_count: 0, class: { name: '瑜珈', max_capacity: 5 } }
+  vi.stubGlobal('useClasses', () => ({ upcomingSessions: ref([session]), isLoading: ref(false), fetchUpcomingSessions: vi.fn() }))
+  let answer!: (value: unknown) => void
+  const bookSession = vi.fn(() => new Promise(resolve => { answer = resolve }))
+  vi.stubGlobal('useBookings', () => ({ upcomingBookings: ref([]), pastBookings: ref([]), refreshBookingTimes: vi.fn(),
+    fetchMyBookings: vi.fn(), isLoading: ref(false), hasBookedSession: () => false, bookSession }))
+  vi.stubGlobal('useMemberPt', () => ({ sessions: vi.fn().mockResolvedValue([]) }))
+  vi.stubGlobal('useReviews', () => ({}))
+  const toastError = vi.fn()
+  vi.stubGlobal('useToast', () => ({ error: toastError }))
+  vi.stubGlobal('useMemberContracts', () => ({ contracts: ref([]), fetchContracts: vi.fn().mockResolvedValue(true) }))
+  vi.stubGlobal('useOfflineSync', () => ({ lastSyncAt: ref(null) }))
+  const page = mount(Bookings, { global: { stubs: { MemberPtBooking: true, BookingCard: true, Teleport: true,
+    WeeklySchedule: { props: ['sessions'], emits: ['select-session'], template: '<button data-test="session" @click="$emit(\'select-session\', sessions[0])" />' } } } })
+  await flushPromises()
+  await page.findAll('[role="tab"]')[0]!.trigger('click')
+  await page.get('[data-test="session"]').trigger('click')
+  await page.get('.session-sheet .btn-primary').trigger('click')
+  await page.get('.session-sheet .x').trigger('click')
+  answer({ success: false, message: '名額已滿' })
+  await flushPromises()
+  expect(toastError).toHaveBeenCalledWith('名額已滿')
+  page.unmount()
+})

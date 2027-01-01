@@ -92,6 +92,27 @@ describe('usePayroll', () => {
     })
   })
 
+  it('同一查詢或同一張薪資單重新讀取失敗時，畫面上的資料保留', async () => {
+    const row = makeRecord()
+    mockFetchInstance.apiFetch
+      .mockResolvedValueOnce({ success: true, data: [row], meta: { total: 1 } })
+      .mockRejectedValueOnce(new Error('離線'))
+      .mockResolvedValueOnce({ success: true, data: row })
+      .mockRejectedValue(new Error('離線'))
+    const { fetchSalaryRecords, salaryRecords, fetchSalaryRecord, currentSalaryRecord } = usePayroll()
+
+    await fetchSalaryRecords({ period: '2026-01' }, true)
+    await fetchSalaryRecords({ period: '2026-01' }, true)
+    expect(salaryRecords.value).toEqual([row])
+
+    await fetchSalaryRecord(row.id)
+    await fetchSalaryRecord(row.id)
+    expect(currentSalaryRecord.value).toEqual(row)
+
+    await fetchSalaryRecord('another')
+    expect(currentSalaryRecord.value).toBeNull()
+  })
+
   it('較舊月份的回應較晚到時，不覆蓋目前月份的列表', async () => {
     let resolveOld!: (value: unknown) => void
     mockFetchInstance.apiFetch

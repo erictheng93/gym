@@ -150,7 +150,7 @@ const handleRowClick = (classItem: ApiClass) => {
         </div>
       </div>
 
-      <div v-if="isLoading" class="state-block" role="status">
+      <div v-if="isLoading && !allClasses.length" class="state-block" role="status">
         <div v-for="n in 5" :key="n" class="skeleton" style="height: 44px" />
       </div>
       <div v-else-if="pageRows.length === 0" class="empty-state">
@@ -158,7 +158,7 @@ const handleRowClick = (classItem: ApiClass) => {
         <p class="empty-state__desc">{{ PAGES.CLASSES.NO_CLASSES_HINT }}</p>
         <NuxtLink v-if="isStoreManager" to="/classes/new" class="btn btn-primary">{{ PAGES.CLASSES.ADD_CLASS }}</NuxtLink>
       </div>
-      <div v-else class="table-scroll">
+      <div v-else class="table-scroll" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
         <table class="table">
           <thead>
             <tr>

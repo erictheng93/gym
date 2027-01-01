@@ -64,6 +64,16 @@ describe('usePayments', () => {
   })
 
   describe('fetchPayments', () => {
+    it('keeps the rows when a reload of the same filters fails, not for other filters', async () => {
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ data: [completedIncome] }).mockRejectedValue(new Error('down'))
+      const list = usePayments()
+      await list.fetchPayments({}, true)
+      await list.fetchPayments({}, true)
+      expect(list.payments.value).toHaveLength(1)
+      await list.fetchPayments({ branchId: 'other' }, true)
+      expect(list.payments.value).toEqual([])
+    })
+
     it('keeps the selected page when returning to a pending request', async () => {
       mockFetchInstance.apiFetch
         .mockResolvedValueOnce({ data: [completedIncome], meta: { total: 21 } })

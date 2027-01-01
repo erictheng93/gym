@@ -184,10 +184,10 @@ const toggleRowSelect = (row: T, event: Event) => {
 </script>
 
 <template>
-  <div class="data-table-wrapper table-card">
-    <!-- Loading State -->
+  <div class="data-table-wrapper table-card" :class="{ 'is-refreshing': loading && data.length > 0 }" :aria-busy="loading">
+    <!-- Only the first load replaces the table: a reload keeps the rows and the scroll position -->
     <LoadingState
-      v-if="loading"
+      v-if="loading && data.length === 0"
       :message="loadingMessage"
     />
 

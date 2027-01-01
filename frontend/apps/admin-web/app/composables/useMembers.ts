@@ -283,13 +283,14 @@ export const useMembers = () => {
     }
   }
 
-  const fetchMemberCoaches = async (memberId: string): Promise<ApiCoachAssignment[]> => {
+  /** null = the read failed, which is not the same as having no coach */
+  const fetchMemberCoaches = async (memberId: string): Promise<ApiCoachAssignment[] | null> => {
     try {
       const { data } = await apiFetch<ApiCoachAssignment[]>(`/members/${memberId}/coaches`)
       return data || []
     } catch (error) {
       handleError(error, { context: 'useMembers.fetchMemberCoaches', customMessage: apiErrorMessage(error, '無法載入指派教練') })
-      return []
+      return null
     }
   }
 

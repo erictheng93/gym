@@ -33,6 +33,16 @@ describe('hr/reports.vue attendance detail', () => {
     expect(vm.isLoadingDetail).toBe(false)
   })
 
+  it('does not call a failed detail load an empty month', async () => {
+    fetchDetail.mockRejectedValueOnce(new Error('離線'))
+    vi.stubGlobal('useToast', () => ({ success: vi.fn(), error: vi.fn() }))
+    const wrapper = shallowMount(ReportsPage, { global: { stubs: { AppModal: { template: '<div><slot /></div>' } } } })
+    await (wrapper.vm as any).viewDetail({ employeeId: 'A', employeeName: '王甲' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('無法載入考勤明細')
+    expect(wrapper.text()).not.toContain('此月份無考勤紀錄')
+  })
+
   it('opens the correction under its punch, and sends the time as Taipei time', async () => {
     const punch = { check_in: '2026-12-22T01:00:00.000Z', check_out: '2026-12-22T10:00:00.000Z', attendance_date: '2026-12-22', attendance_status: 'PRESENT' }
     fetchDetail.mockResolvedValue([{ id: 'att-1', ...punch }, { id: 'att-2', ...punch, check_out: null }])

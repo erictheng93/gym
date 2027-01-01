@@ -811,4 +811,72 @@ describe('useWorkouts', () => {
       expect(hasWorkoutToday.value).toBe(false)
     })
   })
+
+  describe('optimistic delete', () => {
+    const answerLater = () => {
+      let answer!: (value: unknown) => void
+      let fail!: (reason: unknown) => void
+      mockFetch.mockReturnValueOnce(new Promise((resolve, reject) => { answer = resolve; fail = reject }))
+      return { answer, fail }
+    }
+
+    it('removes the row and lowers the total before the server answers, and restores both on failure', async () => {
+      const w = useWorkouts()
+      w.workouts.value = [mockWorkout, mockWorkout2]
+      w.totalWorkouts.value = 7
+      const request = answerLater()
+
+      const deletion = w.deleteWorkout('workout-1')
+      expect(w.workouts.value.map(x => x.id)).toEqual(['workout-2'])
+      expect(w.totalWorkouts.value).toBe(6)
+
+      request.fail({ statusCode: 400 })
+      expect((await deletion).success).toBe(false)
+      expect(w.workouts.value.map(x => x.id)).toEqual(['workout-1', 'workout-2'])
+      expect(w.totalWorkouts.value).toBe(7)
+    })
+
+    it('does not let a list read bring back a row while its delete is in flight', async () => {
+      const w = useWorkouts()
+      w.workouts.value = [mockWorkout]
+      w.totalWorkouts.value = 1
+      const request = answerLater()
+      const deletion = w.deleteWorkout('workout-1')
+      mockFetch.mockResolvedValueOnce({ success: true, data: page([api(mockWorkout), api(mockWorkout2)]) })
+
+      await w.fetchWorkouts({ limit: 20 })
+
+      expect(w.workouts.value.map(x => x.id)).toEqual(['workout-2'])
+      expect(w.totalWorkouts.value).toBe(1)
+      request.answer({ success: false, message: 'no' })
+      await deletion
+      expect(w.workouts.value.map(x => x.id)).toEqual(['workout-1', 'workout-2'])
+    })
+
+    it('shows a row again when its queued delete was refused after sync', async () => {
+      mockIsOnline.value = false
+      const w = useWorkouts()
+      w.workouts.value = [mockWorkout]
+      w.totalWorkouts.value = 1
+      await w.deleteWorkout('workout-1')
+      expect(w.workouts.value).toHaveLength(0)
+
+      // The queue is empty again and the server still has the row
+      mockIsOnline.value = true
+      mockFetch.mockResolvedValueOnce({ success: true, data: page([api(mockWorkout)]) })
+      await w.fetchWorkouts({ limit: 20 })
+      expect(w.workouts.value.map(x => x.id)).toEqual(['workout-1'])
+    })
+  })
+
+  describe('a queued edit', () => {
+    it('shows on the detail page when the server cannot be reached', async () => {
+      const w = useWorkouts()
+      w.workouts.value = [mockWorkout]
+      mockFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      mockGetPendingRequests.mockResolvedValue([{ type: 'workout', method: 'PUT', optimisticId: 'workout-1', body: { duration: 90 } }])
+
+      expect(await w.getWorkout('workout-1')).toMatchObject({ id: 'workout-1', duration: 90 })
+    })
+  })
 })

@@ -38,7 +38,11 @@ const assignedEmployees = ref<EmployeeShift[]>([])
 const availableEmployees = ref<BranchEmployee[]>([])
 const selectedEmployees = ref<string[]>([])
 const assignEffectiveDate = ref('')
-const isAssigning = ref(false)
+// Writes in flight, so a row is not written twice and a reload of the dialog does not undo them
+const savingIds = ref(new Set<string>())
+const deletingIds = ref(new Set<string>())
+const pendingAssignments = ref<EmployeeShift[]>([])
+const removingAssignments = ref<EmployeeShift[]>([])
 const isLoadingEmployees = ref(false)
 
 const form = reactive({
@@ -104,6 +108,7 @@ const openCreateModal = () => {
 }
 
 const openEditModal = (schedule: ShiftSchedule) => {
+  if (savingIds.value.has(schedule.id)) return
   isEditing.value = true
   form.id = schedule.id
   form.name = schedule.name
@@ -120,37 +125,76 @@ const openEditModal = (schedule: ShiftSchedule) => {
   showModal.value = true
 }
 
+const reloadSchedules = () => fetchShiftSchedules(selectedBranch.value || undefined)
+const findSchedule = (id: string) => shiftSchedules.value.find(s => s.id === id)
+const withBranchName = <T extends { branch_id?: string }>(row: T) => {
+  const branch = branches.value.find(b => b.id === row.branch_id)
+  return branch ? { ...row, branch: { name: branch.name } as ShiftSchedule['branch'] } : row
+}
+
+// Optimistic: the row changes and the dialog closes before the server answers
+const saveEdit = async (id: string, data: Partial<ShiftSchedule>) => {
+  if (savingIds.value.has(id)) return
+  const typed = { ...form, applicable_days: [...form.applicable_days] }
+  const row = findSchedule(id)
+  const patch = withBranchName(data)
+  const previous = row && Object.fromEntries(Object.keys(patch).map(key => [key, row[key as keyof ShiftSchedule]]))
+  if (row) Object.assign(row, patch)
+  savingIds.value.add(id)
+  showModal.value = false
+
+  try {
+    await updateShiftSchedule(id, data)
+    // a reload that answered during the write may have put the old values back
+    const current = findSchedule(id)
+    if (current) Object.assign(current, patch)
+    useToast().success(MESSAGES.SUCCESS.SCHEDULE_UPDATED)
+    void reloadSchedules()
+  } catch (error) {
+    console.error('Failed to save shift schedule:', error)
+    const current = findSchedule(id)
+    if (current && previous) Object.assign(current, previous)
+    if (!showModal.value) {
+      Object.assign(form, typed)
+      isEditing.value = true
+      showModal.value = true
+    }
+    useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.SCHEDULE_UPDATE_FAILED))
+  } finally {
+    savingIds.value.delete(id)
+  }
+}
+
 const handleSubmit = async () => {
   if (!form.name || !form.branch_id) return
 
+  const data = {
+    name: form.name,
+    branch_id: form.branch_id,
+    start_time: form.start_time,
+    end_time: form.end_time,
+    break_start: form.break_start || null,
+    break_end: form.break_end || null,
+    grace_period_minutes: form.grace_period_minutes,
+    early_leave_minutes: form.early_leave_minutes,
+    overtime_start_after: form.overtime_start_after || null,
+    is_default: form.is_default,
+    applicable_days: [...form.applicable_days]
+  }
+
+  if (isEditing.value) return saveEdit(form.id, data)
+  if (isSubmitting.value) return
+
   isSubmitting.value = true
   try {
-    const data = {
-      name: form.name,
-      branch_id: form.branch_id,
-      start_time: form.start_time,
-      end_time: form.end_time,
-      break_start: form.break_start || null,
-      break_end: form.break_end || null,
-      grace_period_minutes: form.grace_period_minutes,
-      early_leave_minutes: form.early_leave_minutes,
-      overtime_start_after: form.overtime_start_after || null,
-      is_default: form.is_default,
-      applicable_days: form.applicable_days
-    }
-
-    if (isEditing.value) {
-      await updateShiftSchedule(form.id, data)
-    } else {
-      await createShiftSchedule(data)
-    }
-
+    const created = await createShiftSchedule(data)
+    shiftSchedules.value = [...shiftSchedules.value.filter(s => s.id !== created.id), { ...withBranchName(created), employee_count: 0 }]
     showModal.value = false
-    useToast().success(isEditing.value ? MESSAGES.SUCCESS.SCHEDULE_UPDATED : MESSAGES.SUCCESS.SCHEDULE_CREATED)
-    await fetchShiftSchedules(selectedBranch.value || undefined)
+    useToast().success(MESSAGES.SUCCESS.SCHEDULE_CREATED)
+    void reloadSchedules()
   } catch (error) {
     console.error('Failed to save shift schedule:', error)
-    useToast().error(apiErrorMessage(error, isEditing.value ? MESSAGES.ERRORS.SCHEDULE_UPDATE_FAILED : MESSAGES.ERRORS.SCHEDULE_CREATE_FAILED))
+    useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.SCHEDULE_CREATE_FAILED))
   } finally {
     isSubmitting.value = false
   }
@@ -162,17 +206,24 @@ const confirmDelete = (schedule: ShiftSchedule) => {
 }
 
 const handleDelete = async () => {
-  if (!scheduleToDelete.value) return
+  const id = scheduleToDelete.value?.id
+  if (!id || deletingIds.value.has(id)) return
 
+  deletingIds.value.add(id)
   try {
-    await deleteShiftSchedule(scheduleToDelete.value.id)
+    await deleteShiftSchedule(id)
+    shiftSchedules.value = shiftSchedules.value.filter(s => s.id !== id)
     useToast().success(MESSAGES.SUCCESS.SCHEDULE_DELETED)
-    showDeleteModal.value = false
-    scheduleToDelete.value = null
-    await fetchShiftSchedules(selectedBranch.value || undefined)
+    if (scheduleToDelete.value?.id === id) {
+      showDeleteModal.value = false
+      scheduleToDelete.value = null
+    }
+    void reloadSchedules()
   } catch (error) {
     console.error('Failed to delete shift schedule:', error)
     useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.SCHEDULE_DELETE_FAILED))
+  } finally {
+    deletingIds.value.delete(id)
   }
 }
 
@@ -236,10 +287,21 @@ const toggleDay = (day: string) => {
 }
 
 // Employee Assignment Functions
+const employeeIdOf = (es: EmployeeShift) => (es.employee as Employee | undefined)?.id
+const isShowing = (scheduleId: string) => showAssignModal.value && assigningSchedule.value?.id === scheduleId
+
+// The count covers only the assignments that are in effect today
+const addToCount = (scheduleId: string, effectiveDate: string, delta: number) => {
+  const row = findSchedule(scheduleId)
+  if (row?.employee_count != null && effectiveDate <= toLocalDateString()) row.employee_count += delta
+}
+
 const openAssignModal = async (schedule: ShiftSchedule) => {
   assigningSchedule.value = schedule
   assignEffectiveDate.value = toLocalDateString()
   selectedEmployees.value = []
+  assignedEmployees.value = []
+  availableEmployees.value = []
   isLoadingEmployees.value = true
   showAssignModal.value = true
 
@@ -248,18 +310,23 @@ const openAssignModal = async (schedule: ShiftSchedule) => {
       fetchShiftEmployees(schedule.id),
       fetchBranchEmployees(schedule.branch_id)
     ])
-    assignedEmployees.value = assigned
+    if (assigningSchedule.value?.id !== schedule.id) return
+    const rows = assigned.filter(es => !removingAssignments.value.some(r => r.id === es.id))
+    const waiting = pendingAssignments.value.filter(p =>
+      p.shift_schedule_id === schedule.id && !rows.some(es => employeeIdOf(es) === employeeIdOf(p)))
+    assignedEmployees.value = [...rows, ...waiting]
     availableEmployees.value = available
   } catch (error) {
     console.error('Failed to load employees:', error)
     useToast().error(apiErrorMessage(error, '載入員工失敗，請稍後再試'))
   } finally {
-    isLoadingEmployees.value = false
+    if (assigningSchedule.value?.id === schedule.id) isLoadingEmployees.value = false
   }
 }
 
 const isEmployeeAssigned = (employeeId: string) => {
-  return assignedEmployees.value.some(es => (es.employee as Employee)?.id === employeeId)
+  return assignedEmployees.value.some(es => employeeIdOf(es) === employeeId)
+    || removingAssignments.value.some(es => es.shift_schedule_id === assigningSchedule.value?.id && employeeIdOf(es) === employeeId)
 }
 
 const toggleEmployeeSelection = (employeeId: string) => {
@@ -271,29 +338,56 @@ const toggleEmployeeSelection = (employeeId: string) => {
   }
 }
 
+// Optimistic: the people move to the assigned list before the server answers
 const handleAssign = async () => {
-  if (!assigningSchedule.value || selectedEmployees.value.length === 0 || isAssigning.value) return
+  if (!assigningSchedule.value || selectedEmployees.value.length === 0) return
 
-  isAssigning.value = true
+  const scheduleId = assigningSchedule.value.id
+  const effectiveDate = assignEffectiveDate.value
+  const employeeIds = [...selectedEmployees.value]
+  const temps = employeeIds.map(id => ({
+    id: `temp-${scheduleId}-${id}`,
+    shift_schedule_id: scheduleId,
+    effective_date: effectiveDate,
+    employee: availableEmployees.value.find(e => e.id === id) ?? { id }
+  }) as unknown as EmployeeShift)
+
+  pendingAssignments.value = [...pendingAssignments.value, ...temps]
+  assignedEmployees.value = [...assignedEmployees.value, ...temps]
+  selectedEmployees.value = []
+  addToCount(scheduleId, effectiveDate, employeeIds.length)
+
+  let failedIds = employeeIds
   try {
-    await batchAssignShift({
-      employeeIds: selectedEmployees.value,
-      shiftScheduleId: assigningSchedule.value.id,
-      effectiveDate: assignEffectiveDate.value
+    const result = await batchAssignShift({ employeeIds, shiftScheduleId: scheduleId, effectiveDate })
+    failedIds = result.failedIds
+    // the saved rows come back in the order of the ids that succeeded
+    const saved = employeeIds.filter(id => !failedIds.includes(id))
+    saved.forEach((employeeId, i) => {
+      const at = assignedEmployees.value.findIndex(es => es.id === `temp-${scheduleId}-${employeeId}`)
+      const row = result.assigned[i]
+      if (at > -1 && row) assignedEmployees.value[at] = { ...assignedEmployees.value[at]!, id: row.id }
     })
-
-    // Refresh assigned employees
-    assignedEmployees.value = await fetchShiftEmployees(assigningSchedule.value.id)
-    selectedEmployees.value = []
-    useToast().success(MESSAGES.SUCCESS.SCHEDULE_ASSIGNED)
+    if (failedIds.length) {
+      const reason = apiErrorMessage(result.error, MESSAGES.ERRORS.SCHEDULE_ASSIGN_FAILED)
+      useToast().error(saved.length ? `已指派 ${saved.length} 位，${failedIds.length} 位失敗：${reason}` : reason)
+    } else {
+      useToast().success(MESSAGES.SUCCESS.SCHEDULE_ASSIGNED)
+    }
+    if (saved.length) void reloadSchedules()
   } catch (error) {
     console.error('Failed to assign employees:', error)
     useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.SCHEDULE_ASSIGN_FAILED))
   } finally {
-    isAssigning.value = false
+    pendingAssignments.value = pendingAssignments.value.filter(p => !temps.some(t => t.id === p.id))
+    const failedRows = failedIds.map(id => `temp-${scheduleId}-${id}`)
+    assignedEmployees.value = assignedEmployees.value.filter(es => !failedRows.includes(es.id))
+    addToCount(scheduleId, effectiveDate, -failedIds.length)
+    if (isShowing(scheduleId)) selectedEmployees.value = [...new Set([...selectedEmployees.value, ...failedIds])]
   }
 }
 
+// Optimistic: the person leaves the list before the server answers
 const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
   const { confirm } = useConfirm()
   const confirmed = await confirm({
@@ -302,17 +396,27 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
     type: 'warning'
   })
 
-  if (!confirmed) return
+  const index = assignedEmployees.value.findIndex(es => es.id === employeeShift.id)
+  if (!confirmed || index === -1 || !assigningSchedule.value) return
+
+  const scheduleId = assigningSchedule.value.id
+  assignedEmployees.value = assignedEmployees.value.filter(es => es.id !== employeeShift.id)
+  removingAssignments.value = [...removingAssignments.value, { ...employeeShift, shift_schedule_id: scheduleId }]
+  addToCount(scheduleId, employeeShift.effective_date, -1)
 
   try {
     await removeEmployeeShift(employeeShift.id)
     useToast().success('班表指派已移除')
-    if (assigningSchedule.value) {
-      assignedEmployees.value = await fetchShiftEmployees(assigningSchedule.value.id)
-    }
+    void reloadSchedules()
   } catch (error) {
     console.error('Failed to remove assignment:', error)
+    if (isShowing(scheduleId) && !assignedEmployees.value.some(es => es.id === employeeShift.id)) {
+      assignedEmployees.value.splice(Math.min(index, assignedEmployees.value.length), 0, employeeShift)
+    }
+    addToCount(scheduleId, employeeShift.effective_date, 1)
     useToast().error(apiErrorMessage(error, '移除班表指派失敗，請稍後再試'))
+  } finally {
+    removingAssignments.value = removingAssignments.value.filter(es => es.id !== employeeShift.id)
   }
 }
 
@@ -352,7 +456,7 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
     </header>
 
     <!-- Loading State -->
-    <div v-if="isShiftLoading" class="loading-state">
+    <div v-if="isShiftLoading && filteredSchedules.length === 0" class="loading-state">
       <div class="loading-spinner-large" />
       <p class="caption mt-md">{{ MESSAGES.ACTIONS.LOADING }}</p>
     </div>
@@ -374,7 +478,7 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
 
     <template v-else>
       <!-- Day timetable -->
-      <section class="card tt rise" style="--i: 1">
+      <section class="card tt rise" :class="{ 'is-refreshing': isShiftLoading }" :aria-busy="isShiftLoading" style="--i: 1">
         <div class="tt__head">
           <h2 class="card__title">一日班次總覽</h2>
           <span class="caption">06:00 – 24:00 · 斜線為休息時間<template v-if="nowLeft !== null"> · 紅線為現在</template></span>
@@ -424,7 +528,7 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
       </section>
 
       <div class="section-header"><h2>班表設定</h2></div>
-      <div class="bento">
+      <div class="bento" :class="{ 'is-refreshing': isShiftLoading }" :aria-busy="isShiftLoading">
         <section
           v-for="(row, index) in timetableRows"
           :key="row.schedule.id"
@@ -445,12 +549,12 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
                   <line x1="22" x2="16" y1="11" y2="11" />
                 </svg>
               </button>
-              <button class="icon-btn icon-btn--sm" title="編輯" aria-label="編輯" @click="openEditModal(row.schedule)">
+              <button class="icon-btn icon-btn--sm" title="編輯" aria-label="編輯" :disabled="savingIds.has(row.schedule.id)" @click="openEditModal(row.schedule)">
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
                 </svg>
               </button>
-              <button class="icon-btn icon-btn--sm danger" title="刪除" aria-label="刪除" @click="confirmDelete(row.schedule)">
+              <button class="icon-btn icon-btn--sm danger" title="刪除" aria-label="刪除" :disabled="savingIds.has(row.schedule.id)" @click="confirmDelete(row.schedule)">
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
                 </svg>
@@ -601,7 +705,9 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
           </p>
           <div class="modal-actions">
             <button class="btn btn-secondary" @click="showDeleteModal = false">取消</button>
-            <button class="btn btn-danger" @click="handleDelete">確定刪除</button>
+            <button class="btn btn-danger" :disabled="!!scheduleToDelete && deletingIds.has(scheduleToDelete.id)" @click="handleDelete">
+              {{ scheduleToDelete && deletingIds.has(scheduleToDelete.id) ? '刪除中…' : '確定刪除' }}
+            </button>
           </div>
         </div>
       </div>
@@ -660,7 +766,7 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
                     <span class="employee-code">{{ (es.employee as Employee)?.employee_code }}</span>
                   </div>
                   <span class="effective-date">自 {{ es.effective_date }}</span>
-                  <button class="remove-btn" title="移除" @click="handleRemoveAssignment(es)">
+                  <button class="remove-btn" title="移除" :disabled="es.id.startsWith('temp-')" @click="handleRemoveAssignment(es)">
                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <line x1="18" x2="6" y1="6" y2="18" />
                       <line x1="6" x2="18" y1="6" y2="18" />
@@ -721,18 +827,8 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
 
                 <div v-if="selectedEmployees.length > 0" class="assign-footer">
                   <span class="selected-count">已選擇 {{ selectedEmployees.length }} 位員工</span>
-                  <button
-                    class="btn btn-primary"
-                    :disabled="isAssigning"
-                    @click="handleAssign"
-                  >
-                    <span v-if="isAssigning" class="btn-spinner"></span>
-                    <template v-else>
-                      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                      確認指派
-                    </template>
+                  <button class="btn btn-primary" @click="handleAssign">
+                    確認指派
                   </button>
                 </div>
               </div>
@@ -1351,6 +1447,11 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
   transition: all var(--duration-fast);
 }
 
+.remove-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .remove-btn:hover {
   background: rgba(255, 59, 48, 0.1);
   color: var(--color-error);
@@ -1435,15 +1536,6 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
 .selected-count {
   font-size: 14px;
   color: var(--color-text-secondary);
-}
-
-.btn-spinner {
-  width: 18px;
-  height: 18px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
 }
 
 @media (max-width: 768px) {

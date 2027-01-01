@@ -126,6 +126,20 @@ describe('useCampaigns', () => {
 
       expect(currentCampaign.value).toEqual(campaign)
     })
+
+    it('a failed reload keeps the same campaign but never shows another one', async () => {
+      const campaign = makeCampaign()
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: campaign })
+      mockFetchInstance.apiFetch.mockRejectedValue(new Error('HTTP 500'))
+
+      const { fetchCampaign, currentCampaign } = useCampaigns()
+      await fetchCampaign(campaign.id)
+      await fetchCampaign(campaign.id)
+      expect(currentCampaign.value).toEqual(campaign)
+
+      await fetchCampaign('another')
+      expect(currentCampaign.value).toBeNull()
+    })
   })
 
   describe('createCampaign', () => {

@@ -123,6 +123,22 @@ it.each([
   viewer.role = 'admin'
 })
 
+it('says the commission was saved when only the support save fails', async () => {
+  viewer.role = 'staff'
+  viewer.permissions = { settings: { update: true }, support: { update: true } }
+  const error = vi.fn()
+  vi.stubGlobal('useToast', () => ({ success: vi.fn(), error }))
+  apiFetch.mockReset().mockResolvedValueOnce({ data: { commissionPercent: 2.5 } }).mockResolvedValueOnce({ data: { lineId: '', email: '' } })
+    .mockResolvedValueOnce({ data: {} }).mockRejectedValueOnce(new Error('offline'))
+  const page = mount(SettingsPage)
+  await flushPromises()
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(error).toHaveBeenCalledWith('佣金比例已儲存，但客服資訊儲存失敗：offline')
+  page.unmount()
+  viewer.role = 'admin'
+})
+
 it('does not save the defaults over the tenant settings when loading failed', async () => {
   apiFetch.mockReset().mockRejectedValueOnce(new Error('offline'))
   const page = mount(SettingsPage)

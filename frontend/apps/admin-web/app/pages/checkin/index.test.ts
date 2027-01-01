@@ -67,6 +67,22 @@ describe('checkin/index.vue', () => {
     expect(vm.selectedMember?.id).toBe('B')
   })
 
+  it('a refused entry turns the panel red until someone is selected again', async () => {
+    performCheckin.mockResolvedValue({ refused: '剩餘次數不足' })
+    const { wrapper, vm } = await mountPage()
+    const row = { ...member('A', '王甲'), contract: { id: 'ct-A', plan: { planType: 'TIME_BASED' } } }
+    await vm.selectMember(row)
+    expect(wrapper.text()).toContain('可以入場')
+    await vm.performMemberCheckin()
+    await flushPromises()
+    expect(wrapper.find('.res--no').text()).toContain('剩餘次數不足')
+    expect(wrapper.text()).not.toContain('可以入場')
+
+    await vm.selectMember(row)
+    await flushPromises()
+    expect(wrapper.text()).toContain('可以入場')
+  })
+
   it('a check-in that finishes after another member was selected leaves that selection alone', async () => {
     let finish!: (value: unknown) => void
     performCheckin.mockReturnValue(new Promise(resolve => { finish = resolve }))

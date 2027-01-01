@@ -5,6 +5,7 @@
 
 import { useFetch } from '~/composables/core/useFetch'
 import { createLatestListRequest } from '~/utils/latest-list-request'
+import { apiErrorMessage } from '~/utils/api-error'
 import type { AnnualLeaveQuota, LeaveRequest, LeaveBalance, LeaveApprovalLog } from '~/types/schema'
 
 const inFlightLeaveBalancesMap = new Map<string, Promise<void>>()
@@ -23,6 +24,7 @@ export const useLeaveRequests = () => {
   const leaveRequests = useState<LeaveRequest[]>('hr_leave_requests', () => [])
   const leaveBalances = useState<LeaveBalance[]>('hr_leave_balances', () => [])
   const pendingApprovals = useState<LeaveRequest[]>('hr_pending_approvals', () => [])
+  const isPendingApprovalsFailed = useState('hr_pending_approvals_failed', () => false)
   const earlyReturnLeaves = useState<LeaveRequest[]>('hr_early_return_leaves', () => [])
   const isLeavesLoading = useState('hr_leaves_loading', () => false)
   const leavesTotalCount = useState('hr_leaves_total', () => 0)
@@ -130,9 +132,12 @@ export const useLeaveRequests = () => {
         })
         if (generation !== leaveGeneration) return // started before a write: stale
         pendingApprovals.value = result.data
+        isPendingApprovalsFailed.value = false
       } catch (error) {
         if (generation !== leaveGeneration) return
         console.error('Failed to fetch pending approvals:', error)
+        isPendingApprovalsFailed.value = true
+        useToast().error(apiErrorMessage(error, '載入待審核申請失敗'))
       } finally {
         if (generation === leaveGeneration) inFlightPendingApprovalsMap.delete(supervisorId)
       }
@@ -264,6 +269,7 @@ export const useLeaveRequests = () => {
     leaveRequests,
     leaveBalances,
     pendingApprovals,
+    isPendingApprovalsFailed,
     earlyReturnLeaves,
     isLeavesLoading,
     leavesTotalCount,

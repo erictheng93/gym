@@ -19,6 +19,8 @@ vi.stubGlobal('useRuntimeConfig', () => ({
 }))
 
 vi.stubGlobal('useAuthTokens', () => ({
+  accessToken: { value: null },
+  refreshToken: { value: null },
   getAuthHeader: () => ({ 'X-Member-Token': 'test' }),
 }))
 

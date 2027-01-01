@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { computed, defineComponent, h, watch, onMounted, onBeforeUnmount } from 'vue'
 import MembersIndex from './index.vue'
+import { MESSAGES } from '~/constants'
 import type { ApiMember } from '~/composables/useMembers'
 
 vi.stubGlobal('computed', computed)
@@ -219,5 +220,21 @@ describe('members/index.vue batch actions', () => {
     expect(mockDeleteMember).toHaveBeenCalledWith('m-2', { showToast: false })
     expect(toast.success).toHaveBeenCalledWith('已封存 1 位會員')
     expect(toast.error).toHaveBeenCalledWith('1 位會員封存失敗')
+  })
+  it('shows the pressed batch button as pending and sends nothing twice', async () => {
+    let answer!: (value: unknown) => void
+    mockUpdateMembersStatus.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    const wrapper = await mountPage()
+    await selectBoth(wrapper)
+    await batchButton(wrapper, '設為停權').trigger('click')
+    await flushPromises()
+    expect(batchButton(wrapper, MESSAGES.ACTIONS.PROCESSING).attributes('disabled')).toBeDefined()
+    expect(batchButton(wrapper, '封存').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('table').exists()).toBe(true)
+    await batchButton(wrapper, MESSAGES.ACTIONS.PROCESSING).trigger('click')
+    expect(mockUpdateMembersStatus).toHaveBeenCalledTimes(1)
+    answer({ updated: 2, failed: 0 })
+    await flushPromises()
+    expect(wrapper.find('.batch-bar').exists()).toBe(false)
   })
 })

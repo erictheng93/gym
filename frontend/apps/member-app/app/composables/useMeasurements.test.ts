@@ -569,4 +569,35 @@ describe('useMeasurements', () => {
       expect(formatDate('not-a-date')).toBe('—')
     })
   })
+
+  describe('optimistic delete', () => {
+    const row = (id: string, date: string) => ({ ...mockMeasurement1, id, date })
+
+    it('removes the row before the server answers and puts it back in date order on failure', async () => {
+      const m = useMeasurements()
+      m.measurements.value = [row('a', '2024-01-03'), row('b', '2024-01-02'), row('c', '2024-01-01')] as never
+      m.latestMeasurement.value = m.measurements.value[0]!
+      let fail!: (reason: unknown) => void
+      mockFetch.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+
+      const deletion = m.deleteMeasurement('a')
+      expect(m.measurements.value.map(x => x.id)).toEqual(['b', 'c'])
+      expect(m.latestMeasurement.value?.id).toBe('b')
+
+      fail({ statusCode: 400 })
+      expect((await deletion).success).toBe(false)
+      expect(m.measurements.value.map(x => x.id)).toEqual(['a', 'b', 'c'])
+      expect(m.latestMeasurement.value?.id).toBe('a')
+    })
+
+    it('keeps the rows in memory when offline and the cache has expired', async () => {
+      const m = useMeasurements()
+      m.measurements.value = [row('a', '2024-01-03')] as never
+      mockIsOnline.value = false
+
+      await m.fetchMeasurements()
+
+      expect(m.measurements.value.map(x => x.id)).toEqual(['a'])
+    })
+  })
 })

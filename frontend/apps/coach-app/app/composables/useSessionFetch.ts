@@ -5,10 +5,11 @@ export function useSessionFetch() {
   const tokens = useCoachTokens()
   const app = useNuxtApp()
   return createSessionFetch('X-Coach-Token', tokens, () => app.runWithContext(async () => {
-    const { clearQueue, clearCache } = useOfflineSync()
+    const { suspendSync, clearCache } = useOfflineSync()
+    suspendSync() // the queue stays: this account's unsent work goes out after it signs in again
     tokens.clearTokens()
     clearNuxtState()
-    await Promise.all([clearQueue(), clearCache(), dropPushSubscription()])
+    await Promise.all([clearCache(), dropPushSubscription()])
     app.runWithContext(() => reloadNuxtApp({ path: '/login', force: true }))
   }))
 }

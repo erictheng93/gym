@@ -145,9 +145,12 @@ const reportBatch = (done: number, failed: number, success: string, failure: str
   if (failed > 0) toast.error(failure.replace('{n}', String(failed)))
 }
 
+/** The batch in flight: one at a time, and its own button shows it */
+const batching = ref<MemberStatus | 'ARCHIVE' | ''>('')
+
 // PATCH /members/:id { status } per selected member (the backend has no bulk route)
 const handleBatchStatusUpdate = async (status: MemberStatus) => {
-  if (selectedIds.value.length === 0) return
+  if (selectedIds.value.length === 0 || batching.value) return
 
   const confirmed = await confirm({
     title: '批量更新狀態',
@@ -156,17 +159,19 @@ const handleBatchStatusUpdate = async (status: MemberStatus) => {
     confirmVariant: 'primary'
   })
 
-  if (!confirmed) return
+  if (!confirmed || batching.value) return
 
-  const { updated, failed } = await updateMembersStatus(selectedIds.value, status)
+  const ids = [...selectedIds.value]
+  batching.value = status
+  const { updated, failed } = await updateMembersStatus(ids, status).finally(() => { batching.value = '' })
   reportBatch(updated, failed, status === 'ACTIVE' ? '已依合約更新 {n} 位會員狀態' : `已將 {n} 位會員設為「${BATCH_STATUS_LABELS[status] || status}」`, '{n} 位會員狀態更新失敗')
-  selectedIds.value = []
-  await loadMembers()
+  selectedIds.value = selectedIds.value.filter(id => !ids.includes(id))
+  void loadMembers()
 }
 
 // DELETE /members/:id archives each member (status SUSPENDED); nothing is removed
 const handleBatchDelete = async () => {
-  if (selectedIds.value.length === 0) return
+  if (selectedIds.value.length === 0 || batching.value) return
 
   const confirmed = await confirm({
     title: '批量封存',
@@ -175,13 +180,15 @@ const handleBatchDelete = async () => {
     confirmVariant: 'danger'
   })
 
-  if (!confirmed) return
+  if (!confirmed || batching.value) return
 
-  const results = await Promise.all(selectedIds.value.map(id => deleteMember(id, { showToast: false })))
+  const ids = [...selectedIds.value]
+  batching.value = 'ARCHIVE'
+  const results = await Promise.all(ids.map(id => deleteMember(id, { showToast: false }))).finally(() => { batching.value = '' })
   const archived = results.filter(Boolean).length
   reportBatch(archived, results.length - archived, '已封存 {n} 位會員', '{n} 位會員封存失敗')
-  selectedIds.value = []
-  await loadMembers()
+  selectedIds.value = selectedIds.value.filter(id => !ids.includes(id))
+  void loadMembers()
 }
 
 const exportBaseUrl = useRuntimeConfig().public.apiBaseUrl || 'http://localhost:8056'
@@ -280,20 +287,20 @@ const getBranchName = (branchId: string | null | undefined) => {
         </span>
         <span class="grp">
           <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleExport(true)">匯出</button>
-          <button v-if="isStoreManager && hasInactiveSelected" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('ACTIVE')">設為有效</button>
-          <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('SUSPENDED')">設為停權</button>
-          <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('BANNED')">設為封鎖</button>
-          <button v-if="isStoreManager" type="button" class="btn btn-small btn-danger" @click="handleBatchDelete">封存</button>
+          <button v-if="isStoreManager && hasInactiveSelected" type="button" class="btn btn-small btn-tinted-gray" :disabled="!!batching" @click="handleBatchStatusUpdate('ACTIVE')">{{ batching === 'ACTIVE' ? MESSAGES.ACTIONS.PROCESSING : '設為有效' }}</button>
+          <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" :disabled="!!batching" @click="handleBatchStatusUpdate('SUSPENDED')">{{ batching === 'SUSPENDED' ? MESSAGES.ACTIONS.PROCESSING : '設為停權' }}</button>
+          <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" :disabled="!!batching" @click="handleBatchStatusUpdate('BANNED')">{{ batching === 'BANNED' ? MESSAGES.ACTIONS.PROCESSING : '設為封鎖' }}</button>
+          <button v-if="isStoreManager" type="button" class="btn btn-small btn-danger" :disabled="!!batching" @click="handleBatchDelete">{{ batching === 'ARCHIVE' ? MESSAGES.ACTIONS.PROCESSING : '封存' }}</button>
         </span>
       </div>
 
-      <div v-if="isLoading" class="empty-state">{{ MESSAGES.ACTIONS.LOADING }}</div>
+      <div v-if="isLoading && !members.length" class="empty-state">{{ MESSAGES.ACTIONS.LOADING }}</div>
       <div v-else-if="members.length === 0" class="empty-state">
         <p class="empty-state__title">{{ PAGES.MEMBERS.NO_MEMBERS }}</p>
         <p class="empty-state__desc">{{ PAGES.MEMBERS.NO_MEMBERS_HINT }}</p>
         <NuxtLink to="/members/new" class="btn btn-primary">{{ PAGES.MEMBERS.ADD_MEMBER }}</NuxtLink>
       </div>
-      <table v-else class="table">
+      <table v-else class="table" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
         <thead>
           <tr><th /><th>會員</th><th>電話</th><th>分店</th><th>狀態</th></tr>
         </thead>

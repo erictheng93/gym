@@ -34,7 +34,7 @@
       </button>
     </div>
 
-    <div v-if="activeLoading" class="list pl skeleton-list">
+    <div v-if="activeLoading && !displayPlans.length" class="list pl skeleton-list">
       <div v-for="n in 3" :key="n" class="skeleton" style="height: 92px" />
     </div>
 
@@ -50,7 +50,7 @@
       <p class="empty-state__desc">{{ showTemplates ? '查看其他分類或稍後再試' : '點擊右上角新增教案' }}</p>
     </div>
 
-    <div v-else class="list pl rise" style="--i: 3">
+    <div v-else class="list pl rise" :class="{ 'is-refreshing': activeLoading }" :aria-busy="activeLoading" style="--i: 3">
       <div v-for="plan in displayPlans" :key="plan.id" class="list-row list-row--interactive">
         <button type="button" class="row-main" @click="goToPlan(plan.id)">
           <span class="ic" :class="getDifficultyIconClass(plan.difficulty)">
@@ -66,10 +66,11 @@
             <span v-if="plan.objectives?.length" class="o">{{ plan.objectives[0] }}</span>
           </span>
         </button>
-        <button v-if="showTemplates" type="button" class="icon-btn act act--copy" title="複製此範本" aria-label="複製此範本" :disabled="actionBusy" @click.stop="handleCopy(plan.id)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+        <button v-if="showTemplates" type="button" class="icon-btn act act--copy" title="複製此範本" :aria-label="copying.has(plan.id) ? '複製中…' : '複製此範本'" :disabled="copying.has(plan.id)" @click.stop="handleCopy(plan.id)">
+          <span v-if="copying.has(plan.id)" class="spin" aria-hidden="true" />
+          <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
         </button>
-        <button v-else type="button" class="icon-btn act" title="刪除" aria-label="刪除教案" :disabled="actionBusy" @click.stop="handleDelete(plan.id)">
+        <button v-else type="button" class="icon-btn act" title="刪除" aria-label="刪除教案" @click.stop="handleDelete(plan.id)">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /></svg>
         </button>
       </div>
@@ -108,19 +109,22 @@ definePageMeta({
 
 const router = useRouter()
 const { success, error: showError } = useToast()
-const { plans, templates, categories, loading, templatesLoading, listError, templatesError, total, templatesTotal, fetchPlans, fetchTemplates, deletePlan, copyPlan } = useLessonPlans()
+const { plans, templates, categories, loading, templatesLoading, listError, templatesError, total, templatesTotal, fetchPlans, refillPlans, fetchTemplates, deletePlan, copyPlan } = useLessonPlans()
 
 const showTemplates = ref(false)
 const searchQuery = ref('')
 const selectedCategory = ref('')
 const offset = ref(0)
 const limit = 20
-const actionBusy = ref(false)
+const copying = ref(new Set<string>())
+// Rows being deleted are only hidden, so a refusal puts them back where they were.
+const deleting = ref(new Set<string>())
+const shownPlans = computed(() => plans.value.filter(plan => !deleting.value.has(plan.id)))
 
-const displayPlans = computed(() => showTemplates.value ? templates.value : plans.value)
+const displayPlans = computed(() => showTemplates.value ? templates.value : shownPlans.value)
 const activeLoading = computed(() => showTemplates.value ? templatesLoading.value : loading.value)
 const activeError = computed(() => showTemplates.value ? templatesError.value : listError.value)
-const activeTotal = computed(() => showTemplates.value ? templatesTotal.value : total.value)
+const activeTotal = computed(() => showTemplates.value ? templatesTotal.value : total.value - (plans.value.length - shownPlans.value.length))
 
 const switchTab = (isTemplates: boolean) => {
   showTemplates.value = isTemplates
@@ -151,10 +155,13 @@ const debouncedSearch = () => {
   }, 300)
 }
 
+// The search the rows belong to; the box may already hold newer text.
+let loadedSearch: string | undefined
 const loadPlans = async () => {
+  loadedSearch = searchQuery.value || undefined
   await fetchPlans({
     is_template: false,
-    search: searchQuery.value || undefined,
+    search: loadedSearch,
     limit,
     offset: offset.value,
   })
@@ -182,7 +189,7 @@ const goToPlan = (id: string) => {
   router.push(`/lessons/${id}`)
 }
 
-const getDifficultyIconClass = (difficulty: string | undefined) => {
+const getDifficultyIconClass = (difficulty: string | null | undefined) => {
   return DIFFICULTY_ICON_CLASSES[difficulty || ''] || 'tone-sky'
 }
 
@@ -195,8 +202,8 @@ const getDifficultyText = (difficulty: string) => {
 }
 
 const handleCopy = async (id: string) => {
-  if (actionBusy.value) return
-  actionBusy.value = true
+  if (copying.value.has(id)) return
+  copying.value.add(id)
   try {
     const result = await copyPlan(id)
     if (result.success) {
@@ -208,26 +215,27 @@ const handleCopy = async (id: string) => {
       showError(result.message || '複製失敗')
     }
   } finally {
-    actionBusy.value = false
+    copying.value.delete(id)
   }
 }
 
 const handleDelete = async (id: string) => {
-  if (actionBusy.value) return
+  if (deleting.value.has(id)) return
   if (!confirm('確定要刪除此教案嗎？')) return
 
-  actionBusy.value = true
+  deleting.value.add(id)
   try {
     const result = await deletePlan(id)
-    if (result.success) {
-      success('教案已刪除')
-      offset.value = 0
-      await loadPlans()
-    } else {
-      showError(result.message || '刪除失敗')
-    }
+    if (!result.success) return showError(result.message || '刪除失敗')
+    success('教案已刪除')
+    const left = plans.value.filter(plan => plan.id !== id)
+    if (left.length === plans.value.length) return
+    plans.value = left
+    total.value--
+    const missing = Math.min(offset.value + limit, total.value) - left.length
+    if (missing > 0) void refillPlans({ is_template: false, search: loadedSearch, limit: missing, offset: left.length })
   } finally {
-    actionBusy.value = false
+    deleting.value.delete(id)
   }
 }
 

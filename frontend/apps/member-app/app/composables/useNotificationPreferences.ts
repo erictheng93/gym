@@ -172,6 +172,9 @@ export const useNotificationPreferences = () => {
     total: 0,
   }))
 
+  // Values shown before the server confirms them; a refetch must not put the old ones back
+  const unsaved = useState<Partial<NotificationPreferences>>('notification_prefs_unsaved', () => ({}))
+
   const isLoading = useState('notification_prefs_loading', () => false)
   const error = useState<string | null>('notification_prefs_error', () => null)
 
@@ -191,7 +194,7 @@ export const useNotificationPreferences = () => {
         })
 
         if (response.success) {
-          preferences.value = toNotificationPreferences(response.data.preferences)
+          preferences.value = { ...toNotificationPreferences(response.data.preferences), ...unsaved.value }
           return true
         }
         return false
@@ -214,6 +217,21 @@ export const useNotificationPreferences = () => {
 
     error.value = null
 
+    const keys = Object.keys(updates) as (keyof NotificationPreferences)[]
+    const shown = preferences.value
+    const previous = shown && { ...shown }
+    if (shown) {
+      Object.assign(shown, updates)
+      Object.assign(unsaved.value, updates)
+    }
+    // Settle only the keys of this write, and only those that nothing newer has changed
+    const settle = (values: NotificationPreferences | null) => {
+      for (const key of keys) {
+        if (unsaved.value[key] === updates[key]) delete unsaved.value[key]
+        if (values && preferences.value?.[key] === updates[key]) Object.assign(preferences.value!, { [key]: values[key] })
+      }
+    }
+
     try {
       const response = await sessionFetch<PreferencesResponse & { message: string }>(`${apiUrl}/api/member/notifications/preferences`, {
         method: 'PUT',
@@ -225,11 +243,15 @@ export const useNotificationPreferences = () => {
       })
 
       if (response.success) {
-        preferences.value = toNotificationPreferences(response.data.preferences)
+        const saved = toNotificationPreferences(response.data.preferences)
+        if (shown) settle(saved)
+        else preferences.value = saved
         return true
       }
+      settle(previous)
       return false
     } catch (err) {
+      settle(previous)
       error.value = extractErrorMessage(err, '更新設定失敗')
       return false
     }

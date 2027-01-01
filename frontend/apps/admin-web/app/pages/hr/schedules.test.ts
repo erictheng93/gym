@@ -13,6 +13,7 @@ vi.stubGlobal('reactive', reactive)
 vi.stubGlobal('ref', ref)
 vi.stubGlobal('definePageMeta', vi.fn())
 
+vi.stubGlobal('useConfirm', () => ({ confirm: vi.fn().mockResolvedValue(true) }))
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 vi.stubGlobal('useToast', () => toast)
 vi.stubGlobal('useBranches', () => ({
@@ -69,7 +70,7 @@ const openCreate = async (w: VueWrapper) => {
 describe('hr/schedules.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    shifts.shiftSchedules.value = [weekendShift]
+    shifts.shiftSchedules.value = [{ ...weekendShift, employee_count: 2 }]
     shifts.fetchShiftSchedules.mockResolvedValue(undefined)
   })
 
@@ -128,5 +129,91 @@ describe('hr/schedules.vue', () => {
       applicable_days: ['SATURDAY', 'SUNDAY']
     }))
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.SCHEDULE_UPDATED)
+  })
+
+  const deferred = () => {
+    let resolve!: (value: unknown) => void, reject!: (error: Error) => void
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej })
+    return { promise, resolve, reject }
+  }
+  const editName = async (name: string) => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.find('button[title="編輯"]').trigger('click')
+    await wrapper.find('input[type="text"]').setValue(name)
+    await wrapper.find('form').trigger('submit')
+    return wrapper
+  }
+
+  it('shows an edit at once, and restores the row and the typed form when refused', async () => {
+    const write = deferred()
+    shifts.updateShiftSchedule.mockReturnValue(write.promise)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const wrapper = await editName('改名班')
+
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.find('.sc__title h3').text()).toBe('改名班')
+
+    write.reject(new Error('無效的分店'))
+    await flushPromises()
+    expect(wrapper.find('.sc__title h3').text()).toBe('週末班')
+    expect((wrapper.find('input[type="text"]').element as HTMLInputElement).value).toBe('改名班')
+    expect(toast.error).toHaveBeenCalledWith('無效的分店')
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  const employee = (id: string, name: string) => ({ id, full_name: name, employee_code: id, branch_id: 'branch-1' })
+  const openAssign = async () => {
+    shifts.fetchShiftEmployees.mockResolvedValue([
+      { id: 'es-1', shift_schedule_id: 'shift-1', effective_date: '2020-01-01', employee: employee('e1', '王甲') }
+    ])
+    shifts.fetchBranchEmployees.mockResolvedValue([employee('e1', '王甲'), employee('e2', '李乙'), employee('e3', '陳丙')])
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.find('button[title="指派員工"]').trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+  const assigned = (wrapper: VueWrapper) => wrapper.findAll('.assigned-employee .employee-name').map(e => e.text())
+  const count = () => shifts.shiftSchedules.value[0]!.employee_count
+
+  it('removes an assignment at once and puts it back when refused', async () => {
+    const write = deferred()
+    shifts.removeEmployeeShift.mockReturnValue(write.promise)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const wrapper = await openAssign()
+    await wrapper.find('.remove-btn').trigger('click')
+    await flushPromises()
+
+    expect(assigned(wrapper)).toEqual([])
+    expect(count()).toBe(1)
+
+    write.reject(new Error('無法移除'))
+    await flushPromises()
+    expect(assigned(wrapper)).toEqual(['王甲'])
+    expect(count()).toBe(2)
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('assigns at once, then keeps only the saved people and reselects the refused one', async () => {
+    const write = deferred()
+    shifts.batchAssignShift.mockReturnValue(write.promise)
+    const wrapper = await openAssign()
+    const items = wrapper.findAll('.employee-select-item')
+    await items[1]!.trigger('click')
+    await items[2]!.trigger('click')
+    await wrapper.find('.assign-footer button').trigger('click')
+
+    expect(assigned(wrapper)).toEqual(['王甲', '李乙', '陳丙'])
+    expect(wrapper.find('.assign-footer').exists()).toBe(false)
+    expect(count()).toBe(4)
+
+    write.resolve({ assigned: [{ id: 'es-2' }], failedIds: ['e3'], error: new Error('已指派') })
+    await flushPromises()
+    expect(assigned(wrapper)).toEqual(['王甲', '李乙'])
+    expect(count()).toBe(3)
+    expect(wrapper.findAll('.employee-select-item.selected .employee-name').map(e => e.text())).toEqual(['陳丙'])
+    expect(toast.error).toHaveBeenCalledWith('已指派 1 位，1 位失敗：已指派')
+    expect(wrapper.findAll('.remove-btn').every(b => b.attributes('disabled') === undefined)).toBe(true)
   })
 })

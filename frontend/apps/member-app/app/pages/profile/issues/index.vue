@@ -52,7 +52,7 @@ const navigateToNew = () => {
       <button :aria-pressed="activeTab === 'resolved'" @click="activeTab = 'resolved'">已結案</button>
     </div>
 
-    <div v-if="isLoading" class="list">
+    <div v-if="isLoading && displayedIssues.length === 0" class="list">
       <div v-for="n in 3" :key="n" class="skeleton skel-row" />
     </div>
 
@@ -65,7 +65,7 @@ const navigateToNew = () => {
       <button v-if="activeTab === 'pending'" class="btn btn-primary" @click="navigateToNew">提交問題</button>
     </div>
 
-    <div v-else class="list rise">
+    <div v-else class="list rise" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
       <IssueCard v-for="issue in displayedIssues" :key="issue.id" :issue="issue" @click="navigateToIssue" />
     </div>
   </main>

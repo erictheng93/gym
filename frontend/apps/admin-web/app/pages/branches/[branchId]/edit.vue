@@ -109,7 +109,7 @@ const validate = () => {
 }
 
 const handleSubmit = async () => {
-  if (!validate()) return
+  if (isSubmitting.value || !validate()) return
 
   isSubmitting.value = true
   try {

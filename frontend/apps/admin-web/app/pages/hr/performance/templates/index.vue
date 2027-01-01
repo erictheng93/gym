@@ -3,6 +3,7 @@
  * KPI 範本管理頁面
  */
 import { usePerformance, useHrAccess } from '~/composables/hr'
+import type { KPITemplate } from '~/composables/hr/usePerformance'
 import { apiErrorMessage } from '~/utils/api-error'
 
 definePageMeta({
@@ -52,8 +53,13 @@ const totalWeight = computed(() => {
   return newTemplate.value.kpis.reduce((sum, kpi) => sum + (kpi.weight || 0), 0)
 })
 
+const isCreating = ref(false)
+const deletingIds = ref(new Set<string>())
+
 // Create template
 const handleCreate = async () => {
+  if (isCreating.value) return
+
   if (!newTemplate.value.name.trim()) {
     toast.warning('請輸入範本名稱')
     return
@@ -70,18 +76,31 @@ const handleCreate = async () => {
     return
   }
 
+  isCreating.value = true
   try {
-    await createKPITemplate({
+    const created = await createKPITemplate({
       name: newTemplate.value.name,
       description: newTemplate.value.description,
       kpis: newTemplate.value.kpis
     })
+    kpiTemplates.value = [...kpiTemplates.value, {
+      id: created.id,
+      name: created.name,
+      description: created.description ?? undefined,
+      job_title_id: created.jobTitleId,
+      review_type: created.reviewType as KPITemplate['review_type'],
+      kpis: created.kpis,
+      is_default: !!created.isDefault,
+      is_active: created.isActive !== false,
+      date_created: created.createdAt ?? ''
+    }]
     toast.success('範本建立成功')
     showCreateModal.value = false
     resetForm()
-    await fetchKPITemplates()
   } catch (error) {
     toast.error(apiErrorMessage(error, '建立失敗'))
+  } finally {
+    isCreating.value = false
   }
 }
 
@@ -106,14 +125,17 @@ const handleDelete = async (templateId: string) => {
     confirmVariant: 'danger'
   })
 
-  if (!confirmed) return
+  if (!confirmed || deletingIds.value.has(templateId)) return
 
+  deletingIds.value.add(templateId)
   try {
     await deleteKPITemplate(templateId)
+    kpiTemplates.value = kpiTemplates.value.filter(t => t.id !== templateId)
     toast.success('範本已刪除')
-    await fetchKPITemplates()
   } catch (error) {
     toast.error(apiErrorMessage(error, '刪除失敗'))
+  } finally {
+    deletingIds.value.delete(templateId)
   }
 }
 </script>
@@ -142,7 +164,7 @@ const handleDelete = async (templateId: string) => {
       icon="alert-circle"
     />
 
-    <LoadingState v-else-if="isLoading" />
+    <LoadingState v-else-if="isLoading && !kpiTemplates.length" />
 
     <div v-else-if="kpiTemplates.length" class="bento">
       <section
@@ -156,7 +178,8 @@ const handleDelete = async (templateId: string) => {
           <button
             v-if="canManagePayroll"
             class="icon-btn icon-btn--sm icon-btn--danger"
-            :aria-label="`刪除範本 ${template.name}`"
+            :aria-label="deletingIds.has(template.id) ? '處理中…' : `刪除範本 ${template.name}`"
+            :disabled="deletingIds.has(template.id)"
             @click="handleDelete(template.id)"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -275,7 +298,7 @@ const handleDelete = async (templateId: string) => {
 
       <template #footer>
         <button class="btn btn-secondary" @click="showCreateModal = false">取消</button>
-        <button class="btn btn-primary" @click="handleCreate">建立範本</button>
+        <button class="btn btn-primary" :disabled="isCreating" @click="handleCreate">{{ isCreating ? '建立中…' : '建立範本' }}</button>
       </template>
     </AppModal>
   </PageContainer>
@@ -287,6 +310,7 @@ const handleDelete = async (templateId: string) => {
 .template-desc { font-size: 14px; color: var(--color-text-secondary); margin: 0 0 var(--space-md); }
 
 .icon-btn--danger { color: var(--color-error-ink); }
+.icon-btn:disabled { opacity: 0.4; cursor: default; }
 .weight-bar { display: flex; gap: 3px; height: 8px; margin-bottom: 8px; }
 .weight-bar span { border-radius: 4px; }
 

@@ -273,13 +273,13 @@ export const useTeachingMaterials = () => {
     data: Partial<{
       category: string
       name: string
-      description: string
+      description: string | null
       file_id: string
-      video_url: string
+      video_url: string | null
       thumbnail_url: string | null
       muscle_groups: string[]
       equipment: string[]
-      difficulty: string
+      difficulty: string | null
       instructions: string[]
       tips: string[]
       common_mistakes: string[]

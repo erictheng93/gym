@@ -95,6 +95,8 @@ const memberResults = ref<MemberLookupRow[]>([])
 const selectedMember = ref<Pick<ApiMember, 'id' | 'fullName' | 'memberCode'> & Partial<Omit<ApiMember, 'status'>> & { status?: string } | null>(null)
 const selectedContract = ref<ActiveContract | null>(null)
 const eligibilityError = ref(false)
+// The server's reason for refusing the entry just attempted
+const entryRefusal = ref('')
 const memberBranch = ref<{ id: string; name: string } | null>(null)
 const isCrossBranch = ref(false)
 const isCheckinSuccess = ref(false)
@@ -230,6 +232,7 @@ const clearSelectedMember = () => {
   lastCheckinResult.value = {}
   selectedMember.value = null
   eligibilityError.value = false
+  entryRefusal.value = ''
   selectedContract.value = null
   contractRefusal.value = null
   memberBranch.value = null
@@ -291,7 +294,9 @@ const performMemberCheckin = async () => {
       checkInMethod: verificationMethod.value === 'BARCODE' ? 'CARD' : 'MANUAL'
     })
 
-    if (!result) {
+    // Turn the panel red: a toast alone leaves "可以入場" on screen
+    if ('refused' in result) {
+      if (selection === memberSelection) entryRefusal.value = result.refused
       return
     }
 
@@ -608,7 +613,7 @@ const getAttendanceStatusLabel = (status: string) => {
 
 const canMemberCheckin = computed(() => {
   // The server checks whether today's roll call already used the final credit.
-  if (eligibilityError.value || selectedMember.value?.status?.toUpperCase() !== 'ACTIVE' || !selectedContract.value) return false
+  if (eligibilityError.value || entryRefusal.value || selectedMember.value?.status?.toUpperCase() !== 'ACTIVE' || !selectedContract.value) return false
   return !alreadyCheckedIn.value
 })
 
@@ -623,6 +628,7 @@ const STATUS_REFUSALS: Record<string, { title: string, detail: string }> = {
 // Why the desk must refuse entry, shown large on the red panel
 const memberRefusal = computed(() => {
   if (alreadyCheckedIn.value) return { title: '今日已入場', detail: '此會員今日已完成入場，不需重複登記。' }
+  if (entryRefusal.value) return { title: entryRefusal.value, detail: '請重新搜尋並選取會員後再試。' }
   if (eligibilityError.value) return { title: '無法確認入場資格', detail: '請重新搜尋並選取會員後再試。' }
   const status = selectedMember.value?.status?.toUpperCase()
   if (status !== 'ACTIVE') return STATUS_REFUSALS[status ?? ''] ?? { title: '會員狀態無法入場', detail: '請確認此會員的資格是否有效。' }
@@ -753,6 +759,14 @@ const todayCountLabel = computed(() => {
             <div class="nm">{{ checkinSuccessName }}</div>
             <div v-if="lastCheckinResult.remainingCounts != null" class="chips-w">
               <span class="chipw">剩餘 {{ lastCheckinResult.remainingCounts }} 堂</span>
+            </div>
+          </section>
+
+          <!-- A scanned QR is being verified: nobody is selected yet -->
+          <section v-else-if="isProcessing && !selectedMember" class="res res--wait" role="status">
+            <div class="res__top">
+              <span class="res__icon"><span class="spinner"></span></span>
+              <div class="res__title">確認入場中…</div>
             </div>
           </section>
 
