@@ -11,7 +11,7 @@ import { whileUncommitted } from './blocked-by.js';
 import {
   cleanupCoachTestFixtures, coachRequest, createAuthClient, createCoachTestFixtures, getAuthToken,
   getCoachToken, memberAuthRequest, TEST_BRANCH_B_ID, TEST_BRANCH_ID, TEST_CLASS_ID,
-  TEST_COACH_EMPLOYEE_ID, TEST_COACH_JOB_TITLE_ID, TEST_CONTRACT_ID, TEST_COUNT_PLAN_ID,
+  TEST_COACH_EMPLOYEE_ID, TEST_COACH_JOB_TITLE_ID, TEST_CONTRACT_ID, TEST_COUNT_PLAN_ID, TEST_PLAN_ID,
   TEST_EMPLOYEE_ID, TEST_MEMBER_B_ID, TEST_MEMBER_ID, TEST_TENANT_ID, TEST_USER_ID,
 } from './helpers.js';
 
@@ -1026,6 +1026,51 @@ describe('Task 4: early renewal start date for count-based contracts', () => {
     } finally {
       await db.delete(bookings).where(inArray(bookings.sessionId, [cancelledSession!.id, laterSession!.id]));
       await db.delete(classSessions).where(inArray(classSessions.id, [cancelledSession!.id, laterSession!.id]));
+    }
+  });
+
+  it('past the refund deadline, starts renewal after the last lesson once every remaining one is booked, else today', async () => {
+    const yesterday = addDays(today, -1);
+    const pack = (values: Partial<typeof contracts.$inferInsert>) => db.update(contracts).set({
+      status: 'ACTIVE', remainingCounts: 2, endDate: yesterday, originalEndDate: yesterday, ...values }).where(eq(contracts.id, TEST_CONTRACT_ID));
+    const start = async () => (await (await staffApi.get(`/api/contracts/${TEST_CONTRACT_ID}`)).json()).data.renewalStartDate;
+    const lesson = (days: number, startTime: string) => db.insert(ptSessions).values({
+      tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId: TEST_COACH_EMPLOYEE_ID, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID,
+      sessionDate: addDays(today, days), startTime, endTime: startTime.slice(0, 2) + ':30', status: 'BOOKED', bookedBy: 'COACH' });
+    const [group] = await db.insert(classSessions).values({ classId: TEST_CLASS_ID, instructorId: TEST_COACH_EMPLOYEE_ID, branchId: TEST_BRANCH_ID,
+      sessionDate: addDays(today, 25), startTime: '10:00', endTime: '11:00', maxCapacity: 10, sessionStatus: 'SCHEDULED' }).returning();
+    try {
+      await pack({});
+      expect(await start()).toBe(today);
+      await lesson(-2, '10:00'); // held, not marked yet
+      expect(await start()).toBe(today); // one lesson is still free
+      await pack({ remainingCounts: 1 });
+      expect(await start()).toBe(today); // all booked, but the last one is already past
+      await pack({ remainingCounts: 2 });
+      await lesson(10, '19:00');
+      expect(await start()).toBe(addDays(today, 11));
+      await pack({ remainingCounts: 3 });
+      await db.insert(bookings).values({ sessionId: group!.id, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID, bookingStatus: 'CONFIRMED' });
+      expect(await start()).toBe(addDays(today, 26));
+
+      await pack({ remainingCounts: 0 });
+      expect(await start()).toBe(today);
+      await pack({ status: 'EXPIRED', remainingCounts: 3 });
+      expect(await start()).toBe(today);
+      await pack({ planId: TEST_PLAN_ID, remainingCounts: null });
+      expect(await start()).toBe(today);
+
+      await pack({ planId: TEST_COUNT_PLAN_ID, remainingCounts: 3 });
+      const renewed = await staffApi.post(`/api/contracts/${TEST_CONTRACT_ID}/renew`, {});
+      expect(renewed.status).toBe(201);
+      const draft = (await renewed.json()).data;
+      expect(draft.startDate).toBe(addDays(today, 26));
+      const again = await staffApi.post(`/api/contracts/${TEST_CONTRACT_ID}/renew`, {});
+      expect(again.status).toBe(409);
+      expect((await again.json()).data.id).toBe(draft.id);
+    } finally {
+      await db.delete(bookings).where(eq(bookings.sessionId, group!.id));
+      await db.delete(classSessions).where(eq(classSessions.id, group!.id));
     }
   });
 

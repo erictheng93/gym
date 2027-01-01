@@ -1271,7 +1271,8 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
 // POST /api/contracts/:id/renew - Create the renewal as a new DRAFT contract
 // -----------------------------------------------------------------------------
 // Product decision 3: same member and plan at the plan's CURRENT price; starts the
-// day after the old end date, or today when the old contract has already ended;
+// day after the old end date, or today when the old contract has already ended
+// (class packs: decisions 122 and 136);
 // end date / class counts computed exactly like POST /. Discounts go through the
 // normal coupon flow on the draft. The old contract is not changed; the RENEWAL
 // log goes on the new contract. Locking the old contract serializes renewals, and
@@ -1285,8 +1286,10 @@ async function renewalStartDate(
   contract: { id: string; status: string; endDate: string; remainingCounts: number | null; planType: string },
 ): Promise<string> {
   const today = localToday();
-  if (contract.status === 'EXPIRED' || contract.endDate < today) return today;
-  const dayAfterEnd = addDays(contract.endDate, 1);
+  if (contract.status === 'EXPIRED') return today;
+  // Past its refund deadline a pack can still be used, so only its booked lessons decide (decision 136).
+  const ended = contract.endDate < today;
+  const dayAfterEnd = ended ? today : addDays(contract.endDate, 1);
   if (contract.planType !== 'COUNT_BASED') return dayAfterEnd;
   const remaining = contract.remainingCounts ?? 0;
   if (remaining <= 0) return today;
@@ -1295,7 +1298,7 @@ async function renewalStartDate(
   const last = await lastReservedDate(tx, contract.id);
   const candidate = last ? addDays(last, 1) : today;
   if (candidate < today) return today;
-  return candidate > dayAfterEnd ? dayAfterEnd : candidate;
+  return !ended && candidate > dayAfterEnd ? dayAfterEnd : candidate;
 }
 
 const RENEW_PLAN_SELECT = {
