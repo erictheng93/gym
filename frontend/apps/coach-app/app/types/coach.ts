@@ -89,10 +89,10 @@ export interface LessonPlan {
   warmup_exercises?: Exercise[]
   main_exercises?: Exercise[]
   cooldown_exercises?: Exercise[]
-  notes?: string
+  notes?: string | null
   is_template: boolean
-  template_category?: string
-  difficulty?: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED'
+  template_category?: string | null
+  difficulty?: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' | null
   duration_minutes: number
   coach_id: string
   coach_name?: string

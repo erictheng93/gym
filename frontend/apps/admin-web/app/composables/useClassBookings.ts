@@ -94,14 +94,14 @@ export const useClassBookings = () => {
   }
 
   /** Counts are scoped by session date, independently of pagination and selected status. */
-  const getBookingStats = async (date?: string): Promise<BookingStats> => {
+  const getBookingStats = async (date?: string): Promise<BookingStats | null> => {
     try {
       const response = await apiFetch<BookingStats>('/bookings/stats', { params: { date } })
       if (response.data) return response.data
     } catch (error) {
       handleError(error, { context: 'useClassBookings.getBookingStats', showToast: false })
     }
-    return { confirmed: 0, waitlist: 0, attended: 0, noShow: 0, cancelled: 0 }
+    return null
   }
 
   /** Book a member into a session; the backend puts them on the waitlist when it is full */

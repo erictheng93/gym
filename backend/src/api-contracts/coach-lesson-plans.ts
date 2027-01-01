@@ -36,4 +36,9 @@ export const createPlanSchema = planFieldsSchema.extend({
 });
 
 // No defaults: a PATCH must only touch the fields it sends
-export const updatePlanSchema = planFieldsSchema.partial();
+// null clears a field
+export const updatePlanSchema = planFieldsSchema.extend({
+  notes: planFieldsSchema.shape.notes.nullable(),
+  template_category: planFieldsSchema.shape.template_category.nullable(),
+  difficulty: planFieldsSchema.shape.difficulty.nullable(),
+}).partial();

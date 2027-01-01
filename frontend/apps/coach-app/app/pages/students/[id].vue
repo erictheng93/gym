@@ -4,11 +4,11 @@
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 19l-7-7 7-7" /></svg>返回
     </button>
 
-    <div v-if="loading" class="state-box">
+    <div v-if="loading && !student" class="state-box">
       <div class="apple-spinner" />
     </div>
 
-    <div v-else-if="detailError" class="empty-state" role="status">
+    <div v-else-if="!student && detailError" class="empty-state" role="status">
       <p>{{ detailError }}</p>
       <button type="button" class="btn" @click="loadDetails">重新載入</button>
     </div>
@@ -21,6 +21,7 @@
 
     <div v-else class="detail">
       <div class="side">
+        <p v-if="detailError" role="alert">{{ detailError }} <button type="button" class="btn btn-secondary" @click="loadDetails">重新載入</button></p>
         <section class="card--ink hero rise" style="--i: 1">
           <div class="who">
             <span class="avatar avatar--lg avatar--peach">{{ student.full_name.charAt(0) }}</span>
@@ -62,7 +63,7 @@
           <form @submit.prevent="bookPt">
             <label>上課日期<input v-model="ptDate" class="input" type="date" :min="taipeiDate.format(new Date())" :disabled="ptSaving" required></label>
             <p v-if="slotsBusy" role="status">載入時段中…</p>
-            <p v-else-if="slotsError" role="alert">時段載入失敗。 <button type="button" class="btn btn-secondary" @click="loadSlots">重試</button></p>
+            <p v-else-if="slotsError" role="alert">時段載入失敗。 <button type="button" class="btn btn-secondary" @click="loadSlots()">重試</button></p>
             <p v-else-if="ptDate && !slots.length">當天沒有可預約時段。</p>
             <template v-if="slots.length">
               <label>開始時間<select v-model="ptStart" class="input" required :disabled="ptSaving">
@@ -97,7 +98,7 @@
                 :disabled="ptSaving"
                 @booked="onRecurringBooked"
               />
-              <button v-else class="btn btn-primary" :disabled="!ptStart || ptSaving">確認代訂</button>
+              <button v-else class="btn btn-primary" :disabled="!ptStart || ptSaving">{{ ptSaving ? '處理中…' : '確認代訂' }}</button>
             </template>
           </form>
         </details>
@@ -174,7 +175,7 @@
 
         <div v-if="activeTab === 'notes'" class="tab-content">
           <button class="btn btn-secondary btn-block add-note" @click="showNoteForm = true">新增筆記</button>
-          <div v-for="(note, index) in student.notes" :key="note.id" class="card card-pad item rise" :style="{ '--i': index }">
+          <div v-for="(note, index) in student.notes" :key="noteKeys[note.id] ?? note.id" class="card card-pad item rise" :style="{ '--i': index }">
             <div class="item__head">
               <span class="badge" :class="badgeOf(getNoteTypeColor(note.note_type))">{{ getNoteTypeText(note.note_type) }}</span>
               <span class="item__sub">{{ formatDate(note.created_at) }}</span>
@@ -228,9 +229,7 @@
             </div>
             <div class="sheet-actions">
               <button type="button" class="btn btn-secondary btn-xl" @click="showNoteForm = false">取消</button>
-              <button type="submit" class="btn btn-primary btn-xl" :disabled="noteSubmitting">
-                {{ noteSubmitting ? '儲存中...' : '儲存' }}
-              </button>
+              <button type="submit" class="btn btn-primary btn-xl">儲存</button>
             </div>
           </form>
         </div>
@@ -346,12 +345,15 @@ watch(ptStart, start => { ptBranch.value = slots.value.find(slot => slot.startTi
 const ptContracts = computed(() => student.value?.contracts.filter(c => c.status === 'ACTIVE' && c.plan_type === 'COUNT_BASED' &&
   c.start_date <= ptDate.value && (c.remaining_counts ?? 0) > 0))
 let slotRequest = 0
-async function loadSlots() {
+// `keep`: a reload for the same date leaves the form and the choices on screen.
+async function loadSlots(keep = false) {
   const revision = ++slotRequest
-  ptStart.value = ''
-  ptContract.value = ''
-  slots.value = []
-  slotsBusy.value = !!ptDate.value
+  if (!keep) {
+    ptStart.value = ''
+    ptContract.value = ''
+    slots.value = []
+    slotsBusy.value = !!ptDate.value
+  }
   slotsError.value = false
   if (!ptDate.value) return
   try {
@@ -359,21 +361,24 @@ async function loadSlots() {
     if (revision === slotRequest) {
       branches.value = hours.branches
       slots.value = result
+      if (!result.some(slot => slot.startTime === ptStart.value)) ptStart.value = ''
     }
   } catch { if (revision === slotRequest) slotsError.value = true }
   finally { if (revision === slotRequest) slotsBusy.value = false }
 }
-watch(ptDate, loadSlots)
+watch(ptDate, () => loadSlots())
 async function bookPt() {
   if (!student.value || !ptStart.value || ptSaving.value || ptRepeat.value !== 'single') return
   ptSaving.value = true
   try {
     await training.book({ memberId: student.value.id, sessionDate: ptDate.value, startTime: ptStart.value, ...ptOptions.value })
     ptSize.value = 1
+    ptStart.value = ''
+    ptContract.value = ''
     success('已安排教練課並通知學員')
-    await loadDetails()
+    void loadDetails()
   } catch (e) { showError((e as { data?: { error?: string } }).data?.error || '代訂失敗，請重試。') }
-  finally { await loadSlots(); ptSaving.value = false }
+  finally { ptSaving.value = false; void loadSlots(true) }
 }
 async function onRecurringBooked() {
   ptSize.value = 1
@@ -419,7 +424,6 @@ const trend = computed(() => {
 const noteTypes = Object.entries(STUDENT_NOTE_TYPES).map(([value, entry]) => ({ value: value as StudentNote['note_type'], ...entry }))
 
 const showNoteForm = ref(false)
-const noteSubmitting = ref(false)
 const noteForm = ref<{ note_type: StudentNote['note_type']; content: string }>({
   note_type: 'PROGRESS',
   content: '',
@@ -462,31 +466,49 @@ const getClassStatusText = (status: string) => {
 const getNoteTypeColor = (type: StudentNote['note_type']) => STUDENT_NOTE_TYPES[type]?.color || 'gray'
 const getNoteTypeText = (type: StudentNote['note_type']) => STUDENT_NOTE_TYPES[type]?.label || type
 
+// Notes written here: a reload that was sent before the save must not drop them.
+let added: StudentNote[] = []
+// Server id to the temporary one, so the card is not rebuilt when the save returns.
+const noteKeys = ref<Record<string, string>>({})
 const handleCreateNote = async () => {
-  if (noteSubmitting.value) return
-  noteSubmitting.value = true
-  try {
-    const result = await createNote(route.params.id as string, noteForm.value)
+  const current = student.value
+  const draft = { ...noteForm.value }
+  if (!current || !draft.content) return
+  const tempId = `temp-${Date.now()}`
+  const note = reactive<StudentNote>({ ...draft, id: tempId, is_private: true, created_at: new Date().toISOString() })
+  added.unshift(note)
+  current.notes.unshift(note)
+  showNoteForm.value = false
+  noteForm.value = { note_type: 'PROGRESS', content: '' }
+  const result = await createNote(route.params.id as string, draft)
 
-    if (result.success) {
-      success('筆記已新增')
-      showNoteForm.value = false
-      noteForm.value = { note_type: 'PROGRESS', content: '' }
-      student.value = await getStudent(route.params.id as string)
-    } else {
-      showError(result.message || '新增筆記失敗')
-    }
-  } finally {
-    noteSubmitting.value = false
+  if (result.success) {
+    success('筆記已新增')
+    if (result.data) noteKeys.value[result.data.id] = tempId
+    Object.assign(note, result.data)
+    return
   }
+  added = added.filter(item => item.id !== tempId)
+  if (student.value) student.value.notes = student.value.notes.filter(item => item.id !== tempId)
+  showError(result.message || '新增筆記失敗')
+  // Text typed for another note meanwhile stays, below the one that failed.
+  noteForm.value = { note_type: draft.note_type, content: [draft.content, noteForm.value.content].filter(Boolean).join('\n\n') }
+  showNoteForm.value = true
 }
 
+let detailRead = 0
 async function loadDetails() {
+  const read = ++detailRead
   loading.value = true
   try {
-    student.value = await getStudent(route.params.id as string)
+    const result = await getStudent(route.params.id as string)
+    // A failed reload keeps the record on screen.
+    if (read !== detailRead || !result) return
+    const missing = added.filter(note => !result.notes?.some(row => row.id === note.id))
+    if (missing.length) result.notes = [...missing, ...result.notes]
+    student.value = result
   } finally {
-    loading.value = false
+    if (read === detailRead) loading.value = false
   }
 }
 

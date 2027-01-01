@@ -133,4 +133,19 @@ describe('useMemberProfile', () => {
       emergency_phone: undefined,
     })).toEqual({ fullName: 'a', emergencyContact: 'b' })
   })
+
+
+  it('shows saved fields before the server answers and restores them on failure', async () => {
+    const { profile, updateProfile } = useMemberProfile()
+    profile.value = { full_name: '舊名', emergency_contact: null } as never
+    let fail!: (reason: unknown) => void
+    mockFetch.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+
+    const save = updateProfile({ full_name: '新名', emergency_contact: '媽媽' })
+    expect(profile.value).toMatchObject({ full_name: '新名', emergency_contact: '媽媽' })
+
+    fail(new Error('nope'))
+    await expect(save).rejects.toThrow('nope')
+    expect(profile.value).toMatchObject({ full_name: '舊名', emergency_contact: null })
+  })
 })

@@ -113,6 +113,20 @@ describe('useLeads', () => {
     })
   })
 
+  describe('fetchLeads reload', () => {
+    it('keeps the rows when the same query fails again', async () => {
+      const rows = [makeLead()]
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: rows })
+      mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('HTTP 500'))
+
+      const { fetchLeads, leads } = useLeads()
+      await fetchLeads({ page: 3 }, true)
+      await fetchLeads({ page: 3 }, true)
+
+      expect(leads.value).toEqual(rows)
+    })
+  })
+
   describe('getLead', () => {
     it('取得含 branch / assignedTo / convertedMember 的單一潛在客戶', async () => {
       const lead = makeLead({

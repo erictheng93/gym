@@ -140,6 +140,8 @@ let inFlightKPITemplatesPromise: Promise<void> | null = null
 const inFlightTeamDashboardMap = new Map<string, Promise<TeamDashboard | null>>()
 // Bumped by every successful review/KPI-template write: a read started before it must not write its result
 let performanceGeneration = 0
+// Only the last review asked for may be written: a slower one must not replace it
+let latestReviewId = ''
 
 export const usePerformance = () => {
   const { apiFetch } = useFetch()
@@ -151,6 +153,8 @@ export const usePerformance = () => {
   const kpiTemplates = useState<KPITemplate[]>('kpi_templates', () => [])
   const isLoading = useState('performance_loading', () => false)
   const totalCount = useState('performance_total', () => 0)
+  // Which query the rows on screen answer: a failed reload of the same query keeps them
+  const reviewsKey = useState('performance_reviews_key', () => '')
 
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidatePerformanceReads = () => {
@@ -191,14 +195,17 @@ export const usePerformance = () => {
         if (generation !== performanceGeneration) return // started before a write: stale
         reviews.value = (response.data || []).map(normalizeReview)
         totalCount.value = Number(response.meta?.total ?? reviews.value.length)
+        reviewsKey.value = key
       } catch (error) {
         if (generation !== performanceGeneration) return
         handleError(error, {
           context: 'usePerformance.fetchReviews',
           customMessage: apiErrorMessage(error, '取得績效考核列表失敗')
         })
-        reviews.value = []
-        totalCount.value = 0
+        if (reviewsKey.value !== key) {
+          reviews.value = []
+          totalCount.value = 0
+        }
       } finally {
         if (generation === performanceGeneration) {
           isLoading.value = false
@@ -215,6 +222,7 @@ export const usePerformance = () => {
    * Fetch single review
    */
   const fetchReview = async (id: string) => {
+    latestReviewId = id
     const existing = inFlightSingleReviewMap.get(id)
     if (existing) return existing
 
@@ -223,18 +231,18 @@ export const usePerformance = () => {
       isLoading.value = true
       try {
         const response = await apiFetch<PerformanceReview>(`/performance/reviews/${id}`)
-        if (generation !== performanceGeneration) return // started before a write: stale
+        if (generation !== performanceGeneration || id !== latestReviewId) return // stale
         currentReview.value = response.data ? normalizeReview(response.data) : null
       } catch (error) {
-        if (generation !== performanceGeneration) return
+        if (generation !== performanceGeneration || id !== latestReviewId) return
         handleError(error, {
           context: 'usePerformance.fetchReview',
           customMessage: apiErrorMessage(error, '取得績效考核詳情失敗')
         })
-        currentReview.value = null
+        if (currentReview.value?.id !== id) currentReview.value = null
       } finally {
         if (generation === performanceGeneration) {
-          isLoading.value = false
+          if (id === latestReviewId) isLoading.value = false
           inFlightSingleReviewMap.delete(id)
         }
       }

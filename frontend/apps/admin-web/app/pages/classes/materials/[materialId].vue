@@ -19,7 +19,7 @@ const { getMaterial, updateMaterial, deleteMaterial } = useTeachingMaterials()
 const materialId = route.params.materialId as string
 const material = ref<TeachingMaterial | null>(null)
 const isLoading = ref(true)
-const busy = ref(false)
+const busy = ref<'' | 'save' | 'delete'>('')
 
 onMounted(async () => {
   try {
@@ -31,7 +31,7 @@ onMounted(async () => {
 
 const handleSubmit = async ({ type: _type, ...input }: TeachingMaterialInput) => {
   if (busy.value) return
-  busy.value = true
+  busy.value = 'save'
   try {
     // Empty fields are sent as cleared, so removing a value in the form removes it on the server
     const saved = await updateMaterial(materialId, {
@@ -41,7 +41,7 @@ const handleSubmit = async ({ type: _type, ...input }: TeachingMaterialInput) =>
     toast.success('教材已更新')
     await navigateTo('/classes/materials')
   } finally {
-    busy.value = false
+    busy.value = ''
   }
 }
 
@@ -52,9 +52,15 @@ const handleDelete = async () => {
     confirmText: '確定刪除',
     confirmVariant: 'danger'
   })
-  if (!confirmed || !await deleteMaterial(materialId)) return
-  toast.success('教材已刪除')
-  await navigateTo('/classes/materials')
+  if (!confirmed || busy.value) return
+  busy.value = 'delete'
+  try {
+    if (!await deleteMaterial(materialId)) return
+    toast.success('教材已刪除')
+    await navigateTo('/classes/materials')
+  } finally {
+    busy.value = ''
+  }
 }
 </script>
 
@@ -66,9 +72,9 @@ const handleDelete = async () => {
       <div class="empty-state__title">找不到教材</div>
       <NuxtLink to="/classes/materials" class="btn btn-primary">回到教材列表</NuxtLink>
     </div>
-    <MaterialForm v-else :initial="material" submit-label="儲存變更" :busy="busy" @submit="handleSubmit">
+    <MaterialForm v-else :initial="material" :submit-label="busy === 'save' ? '儲存中…' : '儲存變更'" :busy="!!busy" @submit="handleSubmit">
       <template #actions>
-        <button type="button" class="btn btn-danger delete" @click="handleDelete">刪除教材</button>
+        <button type="button" class="btn btn-danger delete" :disabled="!!busy" @click="handleDelete">{{ busy === 'delete' ? '刪除中…' : '刪除教材' }}</button>
       </template>
     </MaterialForm>
   </div>

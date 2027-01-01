@@ -73,7 +73,7 @@ const handleDelete = async () => {
       <p class="lede">過去 {{ selectedPeriod }} 天的變化趨勢 · {{ measurements.length }} 筆記錄</p>
     </header>
 
-    <div v-if="isLoading" class="empty-state">
+    <div v-if="isLoading && history.length === 0" class="empty-state">
       <div class="loading-spinner spin" aria-hidden="true" />
       <p class="empty-state__desc">載入中...</p>
     </div>
@@ -135,7 +135,7 @@ const handleDelete = async () => {
 
       <section v-else class="sec">
         <h2 class="sec-title">歷史記錄</h2>
-        <div class="list">
+        <div class="list" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
           <div v-for="m in measurements" :key="m.id" class="list-row hist-row">
             <div class="list-row__main">
               <div class="list-row__title hist-date">{{ formatDate(m.date) }}</div>

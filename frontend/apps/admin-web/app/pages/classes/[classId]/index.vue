@@ -30,7 +30,8 @@ const single = ref({ sessionDate: '', startTime: '09:00', endTime: '10:00', room
 const editing = ref('')
 const replacement = ref('')
 const cancelReason = ref('')
-const busy = ref(false)
+// Writes in flight: a session id, 'generate' or 'add'
+const busy = ref(new Set<string>())
 const today = taipeiDate.format(new Date())
 const endDate = ref(taipeiDate.format(new Date(Date.now() + 83 * 86400000)))
 
@@ -40,11 +41,30 @@ const sessions = ref<ApiClassSession[]>([])
 const isLoading = ref(true)
 const bookingSessionId = ref<string | null>(null)
 
-const load = async () => {
-  const [detail, list] = await Promise.all([getClass(classId.value), fetchSessions(classId.value, today, endDate.value)])
-  classItem.value = detail
-  sessions.value = list
+const sessionsLoading = ref(false)
+let sessionsSeq = 0
+let loadedEndDate = ''
+const loadSessions = async () => {
+  const seq = ++sessionsSeq
+  const until = endDate.value
+  sessionsLoading.value = true
+  const list = await fetchSessions(classId.value, today, until)
+  if (seq !== sessionsSeq) return
+  sessionsLoading.value = false
+  if (list) {
+    sessions.value = list
+    loadedEndDate = until
+  } else if (loadedEndDate !== until) sessions.value = []
 }
+
+let detailSeq = 0
+// A failed reload keeps what is on screen
+const loadClass = async () => {
+  const seq = ++detailSeq
+  const detail = await getClass(classId.value)
+  if (detail && seq === detailSeq) classItem.value = detail
+}
+const load = () => Promise.all([loadClass(), loadSessions()])
 
 onMounted(async () => {
   await load()
@@ -54,13 +74,21 @@ onMounted(async () => {
 
 // --- Add weekly schedule -----------------------------------------------------
 const showScheduleForm = ref(false)
-const scheduleSubmitting = ref(false)
+// Slot ids with a write in flight; '' is the new slot
+const busySlots = ref(new Set<string>())
 const editingSlot = ref('')
 // Sessions an edit, deactivation or reactivation left alone, for the manager to handle one by one (decision 87)
 const scheduleChanges = ref<ScheduleChanges | null>(null)
-const afterScheduleSave = async (changes: ScheduleChanges) => {
-  scheduleChanges.value = changes.kept.length || changes.skipped.length || changes.cancelled.length ? changes : null
-  await load()
+const afterScheduleSave = (changes: ScheduleChanges, before: ScheduleChanges | null) => {
+  // A notice that appeared while this write was in flight belongs to another slot: keep both
+  const other = scheduleChanges.value === before ? null : scheduleChanges.value
+  const merged = {
+    kept: [...(other?.kept ?? []), ...changes.kept],
+    skipped: [...(other?.skipped ?? []), ...changes.skipped],
+    cancelled: [...(other?.cancelled ?? []), ...changes.cancelled]
+  }
+  scheduleChanges.value = merged.kept.length || merged.skipped.length || merged.cancelled.length ? merged : null
+  load()
 }
 const emptySlot = () => ({ dayOfWeek: 1, startTime: '09:00', endTime: '10:00', room: '', instructorId: '',
   maxCapacity: null as number | null, validFrom: '', validUntil: '' })
@@ -76,13 +104,18 @@ const openSlot = (slot?: ClassScheduleSlot) => {
   showScheduleForm.value = true
 }
 const toggleSlot = async (slot: ClassScheduleSlot) => {
-  scheduleSubmitting.value = true
+  if (busySlots.value.has(slot.id)) return
+  busySlots.value.add(slot.id)
+  const before = scheduleChanges.value
   try {
-    const result = await saveSchedule({ status: slot.status === 'active' ? 'inactive' : 'active' }, slot.id)
+    const status = slot.status === 'active' ? 'inactive' : 'active'
+    const result = await saveSchedule({ status }, slot.id)
     if (!result.ok) return toast.error(result.error)
-    await afterScheduleSave(result.data)
+    const current = classItem.value?.schedules.find(item => item.id === slot.id)
+    if (current) current.status = status
+    afterScheduleSave(result.data, before)
   } finally {
-    scheduleSubmitting.value = false
+    busySlots.value.delete(slot.id)
   }
 }
 const scheduleError = ref('')
@@ -95,26 +128,30 @@ const submitSchedule = async () => {
     return
   }
   scheduleError.value = ''
-  scheduleSubmitting.value = true
+  const slotId = editingSlot.value
+  if (busySlots.value.has(slotId)) return
+  busySlots.value.add(slotId)
+  const before = scheduleChanges.value
   try {
     const result = await saveSchedule({
-      ...(!editingSlot.value && { classId: classItem.value.id, branchId: classItem.value.branchId }),
+      ...(!slotId && { classId: classItem.value.id, branchId: classItem.value.branchId }),
       instructorId: f.instructorId || null, validFrom: f.validFrom || null, validUntil: f.validUntil || null,
       maxCapacity: f.maxCapacity || null,
       dayOfWeek: f.dayOfWeek,
       startTime: f.startTime,
       endTime: f.endTime,
       room: f.room.trim() || null
-    }, editingSlot.value)
+    }, slotId)
     if (!result.ok) {
       toast.error(result.error)
       return
     }
-    toast.success(editingSlot.value ? '已更新排程' : '已新增排程')
-    showScheduleForm.value = false
-    await afterScheduleSave(result.data)
+    toast.success(slotId ? '已更新排程' : '已新增排程')
+    // Another slot's form may be open by now
+    if (scheduleForm.value === f) showScheduleForm.value = false
+    afterScheduleSave(result.data, before)
   } finally {
-    scheduleSubmitting.value = false
+    busySlots.value.delete(slotId)
   }
 }
 
@@ -144,9 +181,9 @@ const sessionDay = (date: string) => {
 const fillPercent = (session: ApiClassSession) =>
   session.maxCapacity ? Math.min(100, Math.round(((session.currentCount ?? 0) / session.maxCapacity) * 100)) : 0
 
-const onBooked = async () => {
+const onBooked = () => {
   bookingSessionId.value = null
-  sessions.value = await fetchSessions(classId.value, today, endDate.value)
+  loadSessions()
 }
 
 function toggleManagement(id: string) {
@@ -156,18 +193,21 @@ function toggleManagement(id: string) {
 }
 
 async function save(body: object, sessionId?: string) {
-  if (busy.value) return
-  busy.value = true
+  const key = sessionId ?? ('weeks' in body ? 'generate' : 'add')
+  if (busy.value.has(key)) return
+  busy.value.add(key)
   try {
     const result = await saveSessions(classId.value, body, sessionId)
     if (!result.ok) return toast.error(result.error)
     if ('sessionDate' in body && single.value.sessionDate > endDate.value) endDate.value = single.value.sessionDate
     if ('weeks' in body) skipped.value = result.data.skipped
     toast.success(sessionId ? '已更新場次' : result.data.count ? `已新增 ${result.data.count} 場` : '沒有新增場次')
-    editing.value = ''
-    await onBooked()
+    if (editing.value === sessionId) editing.value = ''
+    const row = sessions.value.find(session => session.id === sessionId)
+    if (row && 'reason' in body) row.sessionStatus = 'CANCELLED'
+    loadSessions()
   } finally {
-    busy.value = false
+    busy.value.delete(key)
   }
 }
 </script>
@@ -280,7 +320,7 @@ async function save(body: object, sessionId?: string) {
             <p v-if="scheduleError" class="field__error full" role="alert">{{ scheduleError }}</p>
             <div class="schedule-actions">
               <button type="button" class="btn btn-secondary btn-small" @click="showScheduleForm = false">取消</button>
-              <button type="submit" class="btn btn-primary btn-small" :disabled="scheduleSubmitting">儲存排程</button>
+              <button type="submit" class="btn btn-primary btn-small" :disabled="busySlots.has(editingSlot)">{{ busySlots.has(editingSlot) ? '儲存中…' : '儲存排程' }}</button>
             </div>
           </form>
 
@@ -324,9 +364,9 @@ async function save(body: object, sessionId?: string) {
                 <span>{{ slot.room }}</span>
                 <span v-if="slot.status !== 'active'">已停用</span>
                 <template v-if="isStoreManager">
-                  <button type="button" class="btn btn-secondary btn-small" :disabled="scheduleSubmitting" @click="openSlot(slot)">修改</button>
-                  <button type="button" class="btn btn-secondary btn-small" :disabled="scheduleSubmitting" @click="toggleSlot(slot)">
-                    {{ slot.status === 'active' ? '停用' : '啟用' }}
+                  <button type="button" class="btn btn-secondary btn-small" :disabled="busySlots.has(slot.id)" @click="openSlot(slot)">修改</button>
+                  <button type="button" class="btn btn-secondary btn-small" :disabled="busySlots.has(slot.id)" @click="toggleSlot(slot)">
+                    {{ busySlots.has(slot.id) ? '處理中…' : slot.status === 'active' ? '停用' : '啟用' }}
                   </button>
                 </template>
               </div>
@@ -335,7 +375,7 @@ async function save(body: object, sessionId?: string) {
           <p v-else class="empty-text">{{ PAGES.CLASS_SCHEDULE.NO_SCHEDULES }}</p>
           <form v-if="isStoreManager && classItem.schedules.length" class="session-tools" @submit.prevent="save({ weeks })">
             <label>未來週數 <input v-model.number="weeks" type="number" min="1" max="12" required class="input"></label>
-            <button class="btn btn-secondary btn-small" :disabled="busy">依每週排程產生場次</button>
+            <button class="btn btn-secondary btn-small" :disabled="busy.has('generate')">{{ busy.has('generate') ? '產生中…' : '依每週排程產生場次' }}</button>
           </form>
           <div v-if="skipped.length" role="status">
             <p>略過 {{ skipped.length }} 場</p>
@@ -359,15 +399,15 @@ async function save(body: object, sessionId?: string) {
             <option value="">沿用課程教練</option>
             <option v-for="coach in coaches" :key="coach.id" :value="coach.id">{{ coach.fullName }}</option>
           </select></label>
-          <button class="btn btn-primary" :disabled="busy">新增場次</button>
+          <button class="btn btn-primary" :disabled="busy.has('add')">{{ busy.has('add') ? '新增中…' : '新增場次' }}</button>
         </form>
       </details>
       <div class="section-header">
         <h2>場次與預約</h2>
-        <label>顯示至 <input v-model="endDate" type="date" :min="today" @change="onBooked"></label>
+        <label>顯示至 <input v-model="endDate" type="date" :min="today" @change="loadSessions"></label>
         <NuxtLink to="/classes/bookings">{{ PAGES.CLASS_BOOKINGS.TITLE }}</NuxtLink>
       </div>
-      <section v-if="sessions.length" class="list sess rise" style="--i: 3">
+      <section v-if="sessions.length" class="list sess rise" :class="{ 'is-refreshing': sessionsLoading }" :aria-busy="sessionsLoading" style="--i: 3">
         <template v-for="session in sessions" :key="session.id">
           <div class="list-row" :class="{ 'is-cancel': session.sessionStatus === 'CANCELLED' }">
             <span class="date-tile">
@@ -411,11 +451,11 @@ async function save(body: object, sessionId?: string) {
                 <option value="">選擇代課教練</option>
                 <option v-for="coach in coaches" :key="coach.id" :value="coach.id" :disabled="coach.id === session.instructorId">{{ coach.fullName }}</option>
               </select>
-              <button class="btn btn-secondary btn-small" :disabled="busy || !replacement">更換教練</button>
+              <button class="btn btn-secondary btn-small" :disabled="busy.has(session.id) || !replacement">{{ busy.has(session.id) ? '處理中…' : '更換教練' }}</button>
             </form>
             <form class="session-tools" @submit.prevent="save({ reason: cancelReason }, session.id)">
               <input v-model.trim="cancelReason" class="input" required maxlength="500" aria-label="取消原因" placeholder="填寫取消原因">
-              <button class="btn btn-danger btn-small" :disabled="busy || !cancelReason">取消場次並通知學員</button>
+              <button class="btn btn-danger btn-small" :disabled="busy.has(session.id) || !cancelReason">{{ busy.has(session.id) ? '處理中…' : '取消場次並通知學員' }}</button>
             </form>
           </div>
           <div v-if="bookingSessionId === session.id" class="panel-wrap">

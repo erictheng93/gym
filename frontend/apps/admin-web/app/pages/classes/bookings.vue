@@ -41,7 +41,9 @@ const currentPage = ref(1)
 const pageSize = PAGINATION.DEFAULT_PAGE_SIZE
 const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / pageSize)))
 
-const stats = ref<BookingStats>({ confirmed: 0, waitlist: 0, attended: 0, noShow: 0, cancelled: 0 })
+const noStats = (): BookingStats => ({ confirmed: 0, waitlist: 0, attended: 0, noShow: 0, cancelled: 0 })
+const stats = ref<BookingStats>(noStats())
+let statsDate = ''
 
 const loadPage = () => fetchBookings({
   page: currentPage.value, limit: pageSize, status: selectedStatus.value, date: selectedDate.value || undefined
@@ -50,8 +52,13 @@ const loadPage = () => fetchBookings({
 let latestStatsRequest = 0
 const loadStats = async () => {
   const request = ++latestStatsRequest
-  const result = await getBookingStats(selectedDate.value || undefined)
-  if (request === latestStatsRequest) stats.value = result
+  const date = selectedDate.value
+  const result = await getBookingStats(date || undefined)
+  if (request !== latestStatsRequest) return
+  // A failed refresh keeps the counts, but not counts of another date
+  if (result) stats.value = result
+  else if (date !== statsDate) stats.value = noStats()
+  statsDate = date
 }
 
 const loadBookings = () => Promise.all([loadPage(), loadStats()])
@@ -82,21 +89,37 @@ const avatarTone = (name: string | undefined) => {
   return tone ? `avatar--${tone}` : ''
 }
 
+// Booking ids with a write in flight; other rows stay usable
+const pending = ref(new Set<string>())
+
+/** The list may have been reloaded meanwhile, so find the row again */
+const patchRow = (id: string, changes: Partial<ApiBooking>) => {
+  const row = bookings.value.find(item => item.id === id)
+  if (row) Object.assign(row, changes)
+}
+
 const handleCancelBooking = async (booking: ApiBooking) => {
+  if (pending.value.has(booking.id)) return
   const confirmed = await confirm({
     title: PAGES.CLASS_BOOKINGS.CANCEL_BOOKING,
     message: `${PAGES.CLASS_BOOKINGS.CONFIRM_CANCEL}（取消不扣堂）`,
     confirmText: '確定取消',
     confirmVariant: 'danger'
   })
-  if (!confirmed) return
+  if (!confirmed || pending.value.has(booking.id)) return
 
-  const result = await cancelBooking(booking.id)
-  if (result.ok) {
-    toast.success(PAGES.CLASS_BOOKINGS.CANCEL_SUCCESS)
-    await loadBookings()
-  } else {
-    toast.error(result.error)
+  pending.value.add(booking.id)
+  try {
+    const result = await cancelBooking(booking.id)
+    if (result.ok) {
+      patchRow(booking.id, { bookingStatus: 'CANCELLED', waitlistPosition: null })
+      toast.success(PAGES.CLASS_BOOKINGS.CANCEL_SUCCESS)
+    } else {
+      toast.error(result.error)
+    }
+    loadBookings()
+  } finally {
+    pending.value.delete(booking.id)
   }
 }
 
@@ -113,6 +136,7 @@ const correctionReason = ref('')
 const isSaving = ref(false)
 
 const handleAttendClass = async (booking: ApiBooking, attended: boolean) => {
+  if (pending.value.has(booking.id)) return
   if (booking.bookingStatus !== 'CONFIRMED') {
     correctionReason.value = ''
     correction.value = { booking, attended }
@@ -139,15 +163,18 @@ const submitCorrection = async () => {
 }
 
 const saveAttendance = async (booking: ApiBooking, attended: boolean, ...reason: string[]) => {
-  const result = await attendClass(booking.id, attended, ...reason)
+  if (pending.value.has(booking.id)) return false
+  pending.value.add(booking.id)
+  const result = await attendClass(booking.id, attended, ...reason).finally(() => pending.value.delete(booking.id))
   if (result.ok) {
+    patchRow(booking.id, { bookingStatus: attended ? 'ATTENDED' : 'NO_SHOW', attendanceMethod: 'MANUAL' })
     const remaining = result.data.remainingCounts
     const message = attended ? PAGES.CLASS_BOOKINGS.ATTEND_SUCCESS : '已標記未出席'
     toast.success(remaining === null ? message : `${message}，剩餘 ${remaining} 堂`)
   } else {
     toast.error(result.error)
   }
-  await loadBookings()
+  loadBookings()
   return result.ok
 }
 
@@ -223,14 +250,14 @@ const viewMember = (memberId: string | undefined) => {
         </div>
       </div>
 
-      <div v-if="isLoading" class="state-block" role="status">
+      <div v-if="isLoading && !bookings.length" class="state-block" role="status">
         <div v-for="n in 5" :key="n" class="skeleton" style="height: 44px" />
       </div>
       <div v-else-if="bookings.length === 0" class="empty-state">
         <h2 class="empty-state__title">{{ PAGES.CLASS_BOOKINGS.NO_BOOKINGS }}</h2>
         <p class="empty-state__desc">{{ PAGES.CLASS_BOOKINGS.NO_BOOKINGS_HINT }}</p>
       </div>
-      <div v-else class="table-scroll">
+      <div v-else class="table-scroll" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
         <table class="table">
           <thead>
             <tr>
@@ -271,13 +298,15 @@ const viewMember = (memberId: string | undefined) => {
                 <small v-else-if="row.bookingStatus === 'ATTENDED' || row.bookingStatus === 'NO_SHOW'">未記錄</small>
               </td>
               <td>
-                <div class="row-actions">
+                <div class="row-actions" :aria-busy="pending.has(row.id)">
+                  <span v-if="pending.has(row.id)" class="row-pending" role="status">處理中…</span>
                   <button
                     v-if="canMarkAttendance(row) && ['CONFIRMED', 'NO_SHOW'].includes(row.bookingStatus ?? '')"
                     type="button"
                     class="act act--ok"
                     title="簽到"
                     aria-label="簽到"
+                    :disabled="pending.has(row.id)"
                     @click="handleAttendClass(row, true)"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -292,6 +321,7 @@ const viewMember = (memberId: string | undefined) => {
                     class="act act--warn"
                     title="標記未出席"
                     aria-label="標記未出席"
+                    :disabled="pending.has(row.id)"
                     @click="handleAttendClass(row, false)"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -307,6 +337,7 @@ const viewMember = (memberId: string | undefined) => {
                     class="act act--bad"
                     title="取消預約"
                     aria-label="取消預約"
+                    :disabled="pending.has(row.id)"
                     @click="handleCancelBooking(row)"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -385,7 +416,9 @@ const viewMember = (memberId: string | undefined) => {
 .mono { font-family: var(--font-mono); font-size: 12px; }
 .waitlist-position { margin-left: 8px; }
 
-.row-actions { display: flex; gap: 2px; justify-content: flex-end; }
+.row-actions { display: flex; gap: 2px; justify-content: flex-end; align-items: center; }
+.row-pending { font-size: var(--fs-footnote); color: var(--color-text-secondary); white-space: nowrap; }
+.act:disabled { opacity: .4; cursor: default; }
 .act {
   width: 34px; height: 34px; border-radius: 50%; border: 0; display: grid; place-items: center; background: transparent;
   color: var(--color-text-secondary); cursor: pointer; text-decoration: none;

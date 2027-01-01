@@ -27,7 +27,7 @@ beforeEach(() => {
   vi.stubGlobal('useCoachAuth', () => ({ getAuthHeader: () => ({}) }))
   vi.stubGlobal('useSessionFetch', () => fetch)
   vi.stubGlobal('useToast', () => ({ success, error: vi.fn() }))
-  vi.stubGlobal('useCoachClasses', () => ({ schedule: ref({ classes: [] }), isOnline: ref(true), getSchedule: vi.fn() }))
+  vi.stubGlobal('useCoachClasses', () => ({ schedule: ref({ classes: [] }), loading: ref(false), isOnline: ref(true), getSchedule: vi.fn() }))
   vi.stubGlobal('useStudents', () => ({
     fetchStudents: vi.fn(), students: ref([{ id: 'a', full_name: '小安' }, { id: 'b', full_name: '小美' }]),
   }))
@@ -242,7 +242,7 @@ it('reloads after a refused roll call, so a student who scanned meanwhile can be
 
 it('lets each booked student sign on their own seat, only while online', async () => {
   const isOnline = ref(true)
-  vi.stubGlobal('useCoachClasses', () => ({ schedule: ref({ classes: [] }), isOnline, getSchedule: vi.fn() }))
+  vi.stubGlobal('useCoachClasses', () => ({ schedule: ref({ classes: [] }), loading: ref(false), isOnline, getSchedule: vi.fn() }))
   rows = [first, { ...second, status: 'COMPLETED', attendanceMethod: 'SIGNATURE' } as typeof second]
   const page = await calendar()
   const seats = page.findAll('.pt-seat')
@@ -269,4 +269,20 @@ it('shows the new status after a signature', async () => {
 it('labels a one-to-one lesson with how it was checked in', async () => {
   rows = [{ ...second, groupId: null, groupSize: 1, status: 'COMPLETED', attendanceMethod: 'SIGNATURE' } as unknown as typeof second]
   expect((await calendar()).get('.pt-detail summary').text()).toContain('簽名')
+})
+
+it('keeps the week on screen and saves one seat at a time while a roll call is in flight', async () => {
+  const page = await calendar()
+  const seats = () => page.findAll('.pt-seat')
+  let save!: (v: unknown) => void
+  fetch.mockReturnValueOnce(new Promise(resolve => { save = resolve }))
+  await seats()[0]!.findAll('button').find(b => b.text() === '已到')!.trigger('click')
+  expect(seats()[0]!.text()).toContain('儲存中…')
+  expect(seats()[1]!.findAll<HTMLButtonElement>('button').find(b => b.text() === '已到')!.element.disabled).toBe(false)
+  fetch.mockReturnValueOnce(new Promise(() => {})) // the reload never answers
+  save({ data: { status: 'COMPLETED', attendanceMethod: 'MANUAL' } })
+  await flushPromises()
+  expect(seats()[0]!.text()).toContain('已完成 · 手動')
+  expect(page.text()).not.toContain('載入行事曆中')
+  expect(page.text()).not.toContain('載入教練課中')
 })

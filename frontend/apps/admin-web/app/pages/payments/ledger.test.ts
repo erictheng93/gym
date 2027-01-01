@@ -24,7 +24,8 @@ const rows = [
   { ...base, id: 'pay', source: 'CONTRACT', direction: 'INCOME', category: 'CONTRACT_PAYMENT', description: null, amount: '5000.00', contractId: 'c1', contractNo: 'CT-1', memberName: '王小明' }
 ]
 const summary = { contractIncome: 5000, contractRefund: 300, otherIncome: 700, expense: 1200.5, net: 4199.5, pendingIncome: 800, pendingExpense: 0 }
-const listed = (data: unknown[], total = data.length) => ({ success: true, data, meta: { total, page: 1, limit: 20, totalPages: Math.ceil(total / 20) } })
+// copies, like parsed JSON: the page writes on its rows
+const listed = (data: unknown[], total = data.length) => ({ success: true, data: structuredClone(data), meta: { total, page: 1, limit: 20, totalPages: Math.ceil(total / 20) } })
 const calls = (path: string, method?: string) => api.mock.calls.filter(([url, options]) => url === path && options?.method === method)
 
 beforeEach(() => {
@@ -192,4 +193,30 @@ it('clears the totals of the previous filter when the new one fails to load', as
   await flushPromises()
   expect(w.get('[role="alert"]').text()).toContain('連線失敗')
   expect(w.find('[data-testid="ledger-net"]').exists()).toBe(false)
+})
+
+it('locks only the row being confirmed, then shows it confirmed even if the reload fails', async () => {
+  api.mockImplementation(async (path: string) => path === '/ledger/summary' ? { success: true, data: summary }
+    : listed([...rows, { ...base, id: 'next', status: 'PENDING' }]))
+  const { w, row, press } = await show()
+  let answer!: (value: unknown) => void
+  api.mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
+  await press('wait', '確認')
+  expect(row('wait').findAll('button').every(b => b.attributes('disabled') !== undefined)).toBe(true)
+  expect(row('next').findAll('button').some(b => b.attributes('disabled') !== undefined)).toBe(false)
+  api.mockRejectedValue(new Error('資料庫忙線'))
+  answer({ success: true, data: {} })
+  await flushPromises()
+  expect(row('wait').findAll('button').map(b => b.text())).toEqual(['作廢'])
+  expect(w.findAll('[data-row]')).toHaveLength(5)
+  expect(w.get('[role="alert"]').text()).toContain('資料庫忙線')
+})
+
+it('reloads the list when the server says the row changed', async () => {
+  const { press } = await show()
+  api.mockRejectedValueOnce(Object.assign(new Error('這筆收支已變更'), { status: 409 }))
+  const before = calls('/ledger').length
+  await press('wait', '確認')
+  expect(toast.error).toHaveBeenCalledWith('這筆收支已變更')
+  expect(calls('/ledger')).toHaveLength(before + 1)
 })

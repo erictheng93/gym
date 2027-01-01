@@ -464,6 +464,15 @@ describe('Coach Lesson Plans API', () => {
       });
     });
 
+    it('null clears a field', async () => {
+      const planId = await createOwnPlan();
+      const cleared = { difficulty: null, notes: null, template_category: null };
+      const res = await makeCoachRequest(`/api/coach/lesson-plans/${planId}`, { method: 'PATCH', body: JSON.stringify(cleared) });
+      expect(res.status).toBe(200);
+      const detail = await (await makeCoachRequest(`/api/coach/lesson-plans/${planId}`)).json();
+      expect(detail.data).toMatchObject(cleared);
+    });
+
     it('keeps fields that are not part of the PATCH body', async () => {
       const planId = await createOwnPlan();
       const res = await makeCoachRequest(`/api/coach/lesson-plans/${planId}`, {

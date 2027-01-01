@@ -722,3 +722,35 @@ describe('contracts/[contractId].vue', () => {
     expect(wrapper.get('.hero-c__pay').text().replace(/\s+/g, '')).toBe('已收NT$0尚欠NT$0')
   })
 })
+
+describe('contracts/[contractId].vue loading', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    paymentsState.value = []
+    authUser.value = { role: 'manager' }
+    mockFetchPayments.mockResolvedValue(undefined)
+    mockGetPaymentStats.mockResolvedValue(EMPTY_STATS)
+    mockOfContract.mockResolvedValue([])
+    loadAs()
+  })
+
+  it('keeps the contract on screen after an action, even when the refresh fails', async () => {
+    const wrapper = await mountPage()
+    contractsApi.getContract.mockResolvedValue(null)
+    contractsApi.resumeContract.mockResolvedValue({ status: 'ACTIVE' })
+    const vm = wrapper.vm as unknown as { handleResume: () => Promise<void> }
+    await vm.handleResume()
+    await flushPromises()
+    expect(wrapper.find('.hero-c').exists()).toBe(true)
+    expect(wrapper.find('.loading-container').exists()).toBe(false)
+  })
+
+  it('offers a retry when the first load fails', async () => {
+    contractsApi.getContract.mockResolvedValueOnce(null)
+    const wrapper = await mountPage()
+    expect(wrapper.find('.hero-c').exists()).toBe(false)
+    await wrapper.get('[data-testid="retry-contract"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.hero-c').exists()).toBe(true)
+  })
+})

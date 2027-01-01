@@ -105,4 +105,38 @@ describe('後台上課紀錄', () => {
     expect(success).toHaveBeenCalledWith('已標記未出席，剩餘 5 堂')
     wrapper.unmount()
   })
+
+  it('marks rows one by one without blanking the list', async () => {
+    const session = { sessionDate: taipeiDate.format(new Date()), sessionStatus: 'SCHEDULED' }
+    const rows = ref([{ id: 'a', bookingStatus: 'CONFIRMED', session }, { id: 'b', bookingStatus: 'CONFIRMED', session }])
+    const isLoading = ref(false)
+    const resolve: Array<(value: unknown) => void> = []
+    const attendClass = vi.fn(() => new Promise(done => resolve.push(done)))
+    vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'manager' }) }))
+    vi.stubGlobal('useClassBookings', () => ({
+      bookings: rows, totalCount: ref(2), isLoading, attendClass,
+      fetchBookings: vi.fn(() => { isLoading.value = true }), getBookingStats: vi.fn().mockResolvedValue(null)
+    }))
+    vi.stubGlobal('useConfirm', () => ({ confirm: vi.fn().mockResolvedValue(true) }))
+    vi.stubGlobal('useToast', () => ({ success: vi.fn(), error: vi.fn() }))
+    const wrapper = mount(BookingsPage, { global: { stubs: { NuxtLink: true, AppBadge: true, AppModal: true } } })
+    await flushPromises()
+    const buttons = () => wrapper.findAll<HTMLButtonElement>('button[title="簽到"]')
+
+    await buttons()[0]!.trigger('click')
+    await flushPromises()
+    expect(buttons()[0]!.element.disabled).toBe(true)
+    expect(buttons()[1]!.element.disabled).toBe(false)
+    await buttons()[1]!.trigger('click')
+    await flushPromises()
+    expect(attendClass).toHaveBeenCalledTimes(2)
+    expect(wrapper.findAll('.row-pending')).toHaveLength(2)
+
+    resolve[0]!({ ok: true, data: { remainingCounts: null } })
+    await flushPromises()
+    expect(rows.value[0]!.bookingStatus).toBe('ATTENDED')
+    expect(wrapper.findAll('.row-pending')).toHaveLength(1)
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+    wrapper.unmount()
+  })
 })

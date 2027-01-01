@@ -92,7 +92,7 @@ const getScoreClass = (score: number | null) => {
     />
 
     <template v-else>
-      <LoadingState v-if="isLoading" />
+      <LoadingState v-if="isLoading && !dashboardData" />
 
       <div v-else-if="dashboardData" class="bento">
         <section class="card--ink hero span-5 rise" style="--i: 1">

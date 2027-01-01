@@ -155,8 +155,20 @@ describe('useAuth', () => {
       expect(mockReloadNuxtApp).toHaveBeenCalledWith({ path: '/login', force: true })
     })
 
-    it('應該在登出 API 失敗時仍然清除狀態並導向登入頁', async () => {
+    it('登出 API 失敗時保留登入狀態並告知使用者', async () => {
       mockGlobalFetch.mockRejectedValueOnce(new Error('Logout failed'))
+
+      const { user, logout } = useAuth()
+      user.value = { ...apiUser }
+
+      await logout()
+
+      expect(user.value).not.toBeNull()
+      expect(mockReloadNuxtApp).not.toHaveBeenCalled()
+    })
+
+    it('伺服器端登入已失效（401）時仍清除狀態並導向登入頁', async () => {
+      mockGlobalFetch.mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ success: false }) })
 
       const { user, currentEmployee, logout } = useAuth()
       user.value = { ...apiUser }

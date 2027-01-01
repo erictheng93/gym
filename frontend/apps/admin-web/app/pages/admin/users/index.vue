@@ -115,6 +115,19 @@ const handlePageChange = (page: number) => {
   loadUsers()
 }
 
+// User ids with a write in flight; other rows stay usable
+const pending = ref(new Set<string>())
+const writeRow = async (id: string, write: () => Promise<{ success: boolean }>) => {
+  if (pending.value.has(id)) return
+  pending.value.add(id)
+  try {
+    // Totals, filters and the page slice may have changed; rows stay visible meanwhile
+    if ((await write()).success) loadUsers()
+  } finally {
+    pending.value.delete(id)
+  }
+}
+
 // Handle delete
 const handleDelete = async (user: any) => {
   const confirmed = await confirm({
@@ -125,7 +138,7 @@ const handleDelete = async (user: any) => {
   })
 
   if (confirmed) {
-    await deleteUser(user.id)
+    await writeRow(user.id, () => deleteUser(user.id))
   }
 }
 
@@ -140,7 +153,7 @@ const handleToggleStatus = async (user: any) => {
   })
 
   if (confirmed) {
-    await toggleUserStatus(user.id, !user.isActive)
+    await writeRow(user.id, () => toggleUserStatus(user.id, !user.isActive))
   }
 }
 
@@ -233,11 +246,11 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="isLoading" class="loading-rows" role="status" aria-label="載入中">
+      <div v-if="isLoading && !users.length" class="loading-rows" role="status" aria-label="載入中">
         <div v-for="n in 5" :key="n" class="skeleton" style="height: 40px; margin: 12px 20px" />
       </div>
 
-      <div v-else-if="users.length > 0" class="table-scroll">
+      <div v-else-if="users.length > 0" class="table-scroll" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
         <table class="table">
           <thead>
             <tr>
@@ -275,19 +288,21 @@ onMounted(() => {
               <td class="num sec">{{ formatDate(user.lastLoginAt) }}</td>
               <td class="num sec">{{ formatDate(user.createdAt) }}</td>
               <td>
-                <div class="acts" @click.stop>
+                <div class="acts" :aria-busy="pending.has(user.id)" @click.stop>
+                  <span v-if="pending.has(user.id)" class="row-pending" role="status">處理中…</span>
                   <button
                     type="button"
                     class="icon-btn icon-btn--sm"
                     :class="user.isActive ? 'act-warn' : 'act-ok'"
                     :aria-label="user.isActive ? '停用' : '啟用'"
                     :title="user.isActive ? '停用' : '啟用'"
+                    :disabled="pending.has(user.id)"
                     @click="handleToggleStatus(user)"
                   >
                     <svg v-if="user.isActive" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="m4.9 4.9 14.2 14.2" /></svg>
                     <svg v-else width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.1V12a10 10 0 1 1-5.9-9.1" /><path d="m9 11 3 3L22 4" /></svg>
                   </button>
-                  <button type="button" class="icon-btn icon-btn--sm act-del" aria-label="刪除" title="刪除" @click="handleDelete(user)">
+                  <button type="button" class="icon-btn icon-btn--sm act-del" aria-label="刪除" title="刪除" :disabled="pending.has(user.id)" @click="handleDelete(user)">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6" /></svg>
                   </button>
                 </div>
@@ -306,7 +321,7 @@ onMounted(() => {
         <NuxtLink to="/admin/users/new" class="btn btn-primary">新增使用者</NuxtLink>
       </div>
 
-      <div v-if="!isLoading && pagination.total > 0" class="table-footer">
+      <div v-if="pagination.total > 0" class="table-footer">
         <span>共 {{ pagination.total }} 位使用者</span>
         <div class="pager">
           <button type="button" class="btn btn-tinted-gray btn-small" :disabled="pagination.page <= 1" @click="handlePageChange(pagination.page - 1)">上一頁</button>
@@ -431,4 +446,6 @@ onMounted(() => {
 @media (max-width: 720px) {
   .table-toolbar .search { width: 100%; }
 }
+.row-pending { font-size: var(--fs-footnote); color: var(--color-text-secondary); white-space: nowrap; }
+.acts button:disabled { opacity: .4; cursor: default; }
 </style>

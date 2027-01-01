@@ -26,6 +26,10 @@ definePageMeta({
 
 const toast = useToast()
 const { confirm } = useConfirm()
+const { user } = useAuth()
+// Same roles as PATCH /api/coupons/:id
+const canToggle = computed(() => ['admin', 'manager'].includes(user.value?.role ?? ''))
+const disablingIds = ref(new Set<string>())
 
 const {
   coupons,
@@ -81,13 +85,21 @@ const handleDeactivate = async (coupon: typeof coupons.value[0]) => {
     confirmVariant: 'danger'
   })
 
-  if (!confirmed) return
+  if (!confirmed || disablingIds.value.has(coupon.id)) return
 
-  // setCouponActive shows the backend's error itself and returns null on failure
-  const result = await setCouponActive(coupon.id, false)
-  if (!result) return
-  toast.success('優惠券已停用')
-  await loadCoupons()
+  disablingIds.value.add(coupon.id)
+  try {
+    // setCouponActive shows the backend's error itself and returns null on failure
+    const result = await setCouponActive(coupon.id, false)
+    if (!result) return
+    const row = coupons.value.find(item => item.id === coupon.id)
+    if (row) row.isActive = result.isActive
+    toast.success('優惠券已停用')
+    // Not awaited: it only drops the row from the "valid now" filter
+    void loadCoupons()
+  } finally {
+    disablingIds.value.delete(coupon.id)
+  }
 }
 </script>
 
@@ -129,7 +141,7 @@ const handleDeactivate = async (coupon: typeof coupons.value[0]) => {
       <NuxtLink to="/marketing/coupons/new" class="btn btn-primary">新增優惠券</NuxtLink>
     </div>
 
-    <div v-else class="tickets">
+    <div v-else class="tickets" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
       <MarketingCouponTicket
         v-for="row in coupons"
         :key="row.id"
@@ -168,12 +180,13 @@ const handleDeactivate = async (coupon: typeof coupons.value[0]) => {
               </svg>
             </NuxtLink>
             <button
-              v-if="getCouponState(row) === 'ACTIVE'"
+              v-if="canToggle && getCouponState(row) === 'ACTIVE'"
               type="button"
               class="btn btn-danger btn-small"
+              :disabled="disablingIds.has(row.id)"
               @click.stop="handleDeactivate(row)"
             >
-              停用
+              {{ disablingIds.has(row.id) ? '停用中...' : '停用' }}
             </button>
           </div>
         </div>

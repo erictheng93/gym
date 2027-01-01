@@ -33,6 +33,6 @@ const handleSubmit = async (input: ClassInput) => {
 <template>
   <div class="page">
     <PageHeader :title="PAGES.CLASSES.ADD_CLASS" :description="PAGES.CLASSES.DESCRIPTION" back-to="/classes" :back-label="PAGES.CLASSES.TITLE" />
-    <ClassForm :submitting="isSubmitting" submit-label="建立課程" cancel-to="/classes" @submit="handleSubmit" />
+    <ClassForm :submitting="isSubmitting" :submit-label="isSubmitting ? '建立中…' : '建立課程'" cancel-to="/classes" @submit="handleSubmit" />
   </div>
 </template>

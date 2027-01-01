@@ -97,7 +97,8 @@ export const useBranches = () => {
           context: 'useBranches.fetchBranches',
           customMessage: MESSAGES.ERRORS.BRANCH_FETCH_FAILED
         })
-        branches.value = []
+        // Pickers keep the last good list; archived rows must not show in an active-only one
+        if (!includeArchived) branches.value = branches.value.filter(isBranchActive)
         cacheMeta.value = null
       } finally {
         if (isCurrent()) isLoading.value = false
@@ -162,7 +163,8 @@ export const useBranches = () => {
       const { data } = await apiFetch<ApiBranch>('/branches', { method: 'POST', body: input })
       if (!data) throw new Error(MESSAGES.ERRORS.BRANCH_CREATE_FAILED)
       invalidateBranchReads()
-      await fetchBranches()
+      branches.value = [...branches.value, data]
+      fetchBranches() // background: the caller navigates at once
       return data
     } catch (error) {
       handleError(error, {
@@ -179,7 +181,8 @@ export const useBranches = () => {
       const { data } = await apiFetch<ApiBranch>(`/branches/${id}`, { method: 'PATCH', body: input })
       if (!data) throw new Error(MESSAGES.ERRORS.BRANCH_UPDATE_FAILED)
       invalidateBranchReads()
-      await fetchBranches()
+      branches.value = branches.value.map(b => b.id === id ? { ...b, ...data } : b)
+      fetchBranches()
       return data
     } catch (error) {
       handleError(error, {
@@ -195,7 +198,8 @@ export const useBranches = () => {
     try {
       await apiFetch(`/branches/${id}`, { method: 'DELETE' })
       invalidateBranchReads()
-      await fetchBranches()
+      branches.value = branches.value.filter(b => b.id !== id)
+      fetchBranches()
       return true
     } catch (error) {
       handleError(error, {

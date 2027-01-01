@@ -164,7 +164,6 @@ export const useUsers = () => {
 
     const generation = usersGeneration
     const promise = (async () => {
-      isLoading.value = true
       try {
         const response = await apiRequest<User>(`/api/users/${id}`)
 
@@ -180,7 +179,6 @@ export const useUsers = () => {
         })
         return { success: false, data: null }
       } finally {
-        isLoading.value = false
         if (generation === usersGeneration) inFlightSingleUserMap.delete(id)
       }
     })()
@@ -190,7 +188,6 @@ export const useUsers = () => {
   }
 
   const createUser = async (input: CreateUserInput) => {
-    isLoading.value = true
     try {
       const response = await apiRequest<User>('/api/users', {
         method: 'POST',
@@ -200,8 +197,6 @@ export const useUsers = () => {
       if (response.success && response.data) {
         toast.success('使用者已建立')
         invalidateUserReads()
-        // Refresh the list
-        await fetchUsers({ page: pagination.value.page })
         return { success: true, data: response.data }
       }
 
@@ -212,13 +207,10 @@ export const useUsers = () => {
         customMessage: '建立使用者失敗',
       })
       return { success: false }
-    } finally {
-      isLoading.value = false
     }
   }
 
   const updateUser = async (id: string, input: UpdateUserInput) => {
-    isLoading.value = true
     try {
       const response = await apiRequest<User>(`/api/users/${id}`, {
         method: 'PATCH',
@@ -230,8 +222,14 @@ export const useUsers = () => {
         invalidateUserReads()
         // Update local state
         const index = users.value.findIndex(u => u.id === id)
-        if (index !== -1) {
-          users.value[index] = response.data
+        const previous = users.value[index]
+        if (previous) {
+          // PATCH returns the account columns only, without the joined employee
+          users.value[index] = {
+            ...previous,
+            ...response.data,
+            employee: response.data.employee ?? (response.data.employeeId === previous.employeeId ? previous.employee : null),
+          }
         }
         return { success: true, data: response.data }
       }
@@ -243,13 +241,10 @@ export const useUsers = () => {
         customMessage: '更新使用者失敗',
       })
       return { success: false }
-    } finally {
-      isLoading.value = false
     }
   }
 
   const deleteUser = async (id: string) => {
-    isLoading.value = true
     try {
       const response = await apiRequest<void>(`/api/users/${id}`, {
         method: 'DELETE',
@@ -270,13 +265,10 @@ export const useUsers = () => {
         customMessage: '刪除使用者失敗',
       })
       return { success: false }
-    } finally {
-      isLoading.value = false
     }
   }
 
   const resetPassword = async (id: string, newPassword: string) => {
-    isLoading.value = true
     try {
       const response = await apiRequest<void>(`/api/users/${id}/reset-password`, {
         method: 'POST',
@@ -295,8 +287,6 @@ export const useUsers = () => {
         customMessage: '重設密碼失敗',
       })
       return { success: false }
-    } finally {
-      isLoading.value = false
     }
   }
 

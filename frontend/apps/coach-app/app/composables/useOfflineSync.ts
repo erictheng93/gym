@@ -3,12 +3,17 @@
  * Thin wrapper over shared createOfflineSync with coach-specific queue helpers
  */
 import { createOfflineSync } from '@shared/composables/useOfflineSyncCore'
+import { tokenSubject } from '@shared/utils/sessionFetch'
 
 const useOfflineSyncCore = createOfflineSync({
   getFetch: () => useSessionFetch(),
   dbName: 'gym-nexus-coach',
   stateKeyPrefix: 'coach_offline_sync_',
   getAuthHeaders: () => useCoachTokens().getAuthHeader(),
+  getOwner: () => {
+    const { refreshToken, accessToken } = useCoachTokens()
+    return tokenSubject(refreshToken.value) ?? tokenSubject(accessToken.value)
+  },
 })
 
 export const useOfflineSync = () => {

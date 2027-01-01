@@ -119,6 +119,9 @@ export function toWorkoutStats(s: ApiWorkoutStats): WorkoutStats {
 
 let fetchWorkoutsSeq = 0
 let fetchWorkoutStatsSeq = 0
+let statsPeriod: WorkoutStatsPeriod = 'week'
+// Bumped by a confirmed delete, so the next stats read does not join an older one
+let statsRevision = 0
 
 export const useWorkouts = () => {
   const sessionFetch = useSessionFetch()
@@ -137,6 +140,8 @@ export const useWorkouts = () => {
   const pagination = useState<{ page: number; limit: number; total: number } | null>('member_workouts_page', () => null)
   const isLoadingMore = useState('workouts_loading_more', () => false)
   const loadMoreError = useState('workouts_load_more_error', () => '')
+  // Rows removed here (in flight or confirmed): a slower read must not bring them back
+  const deletedIds = useState<string[]>('member_deleted_workouts', () => [])
   const hasMoreWorkouts = computed(() => !!pagination.value && pagination.value.page * pagination.value.limit < pagination.value.total)
 
   /**
@@ -174,6 +179,7 @@ export const useWorkouts = () => {
             else if (rows.has(request.optimisticId)) Object.assign(rows.get(request.optimisticId)!, body)
           }
         }
+        for (const id of deletedIds.value) rows.delete(id)
         const sorted = [...rows.values()].sort((a, b) => b.date.localeCompare(a.date))
         if (seq === fetchWorkoutsSeq) {
           workouts.value = sorted
@@ -181,12 +187,20 @@ export const useWorkouts = () => {
         }
         return sorted
       }
+      // No cache (expired): keep the rows already in memory for this range
+      const showCached = (cached: Workout[] | null) => {
+        if (cached) return showWorkouts(cached)
+        const ranged = !!(options?.start_date || options?.end_date)
+        const rows = workouts.value.filter(w =>
+          (!options?.start_date || w.date >= options.start_date) && (!options?.end_date || w.date <= options.end_date))
+        return showWorkouts(rows, ranged ? rows.length : totalWorkouts.value)
+      }
       try {
         // If offline, try cached data
         if (!isOnline.value) {
           const cached = await getCache<Workout[]>(cacheKey)
           if (seq === fetchWorkoutsSeq) isOfflineData.value = !!cached
-          return showWorkouts(cached ?? [])
+          return showCached(cached)
         }
 
         const limit = options?.limit ?? 20
@@ -212,7 +226,7 @@ export const useWorkouts = () => {
         // Try cached data on network error
         const cached = await getCache<Workout[]>(cacheKey)
         if (seq === fetchWorkoutsSeq) isOfflineData.value = !!cached
-        return showWorkouts(cached ?? [])
+        return showCached(cached)
       } finally {
         if (seq === fetchWorkoutsSeq) isLoading.value = false
       }
@@ -248,6 +262,7 @@ export const useWorkouts = () => {
         if (request.method === 'DELETE') rows.delete(request.optimisticId)
         else if (rows.has(request.optimisticId)) Object.assign(rows.get(request.optimisticId)!, request.body)
       }
+      for (const id of deletedIds.value) rows.delete(id)
       workouts.value = [...rows.values()].sort((a, b) => b.date.localeCompare(a.date))
       totalWorkouts.value += response.data.pagination.total - total
       pagination.value = { page: page + 1, limit, total: response.data.pagination.total }
@@ -264,21 +279,30 @@ export const useWorkouts = () => {
   const getWorkout = async (id: string): Promise<Workout | null> => {
     if (!member.value) return null
 
-    if (!isOnline.value || id.startsWith('pending-')) {
-      return workouts.value.find(w => w.id === id) ?? (await fetchWorkouts({ limit: 20 })).find(w => w.id === id) ?? null
-    }
+    const local = async () =>
+      workouts.value.find(w => w.id === id) ?? (await fetchWorkouts({ limit: 20 })).find(w => w.id === id) ?? null
+    if (!isOnline.value || id.startsWith('pending-')) return local()
     const dedupKey = `workout:${member.value.id}:${id}`
     return deduplicateRequest(dedupKey, async () => {
+      let workout: Workout | null
       try {
         const response = await sessionFetch<WorkoutResponse>(
           `${apiUrl}/api/member/workouts/${id}`,
           { headers: getAuthHeader() }
         )
 
-        return response.success && response.data ? toWorkout(response.data.workout, member.value!.id) : null
-      } catch {
-        return null
+        workout = response.success && response.data ? toWorkout(response.data.workout, member.value!.id) : null
+      } catch (error) {
+        workout = isRetryableError(error) ? await local() : null
       }
+      if (!workout) return null
+      // A queued edit is newer than what the server or the list has
+      for (const request of await getPendingRequests().catch(() => [])) {
+        if (request.type !== 'workout' || request.method === 'POST' || request.optimisticId !== id) continue
+        if (request.method === 'DELETE') return null
+        workout = { ...workout, ...(request.body as Partial<Workout>) }
+      }
+      return workout
     })
   }
 
@@ -288,7 +312,8 @@ export const useWorkouts = () => {
   const fetchStats = async (period: WorkoutStatsPeriod = 'week'): Promise<WorkoutStats | null> => {
     if (!member.value) return null
 
-    const dedupKey = `workout-stats:${member.value.id}:${period}`
+    statsPeriod = period
+    const dedupKey = `workout-stats:${member.value.id}:${period}:${statsRevision}`
     return deduplicateRequest(dedupKey, async () => {
       const seq = ++fetchWorkoutStatsSeq
       try {
@@ -455,31 +480,46 @@ export const useWorkouts = () => {
   }
 
   /**
-   * Optimistically remove a workout from local state
+   * Delete a workout (with offline queue support). The row leaves at once and comes back on failure.
+   * `known` covers a caller that opened the record while the list did not hold it.
    */
-  const optimisticRemoveWorkout = (id: string) => {
-    workouts.value = workouts.value.filter(w => w.id !== id)
-    totalWorkouts.value = Math.max(0, totalWorkouts.value - 1)
-  }
-
-  /**
-   * Delete a workout (with offline queue support)
-   */
-  const deleteWorkout = async (id: string): Promise<WorkoutResult> => {
+  const deleteWorkout = async (id: string, known?: Workout): Promise<WorkoutResult> => {
     if (!member.value) {
       return { success: false, message: '請先登入' }
     }
 
-    // If offline, queue the request
-    if (!isOnline.value || id.startsWith('pending-')) {
-      try {
-        await queueDelete(id)
-        optimisticRemoveWorkout(id)
-        return { success: true, message: '已排入待同步' }
-      } catch (error: unknown) {
-        return { success: false, message: extractErrorMessage(error, '無法排入待同步清單') }
+    const index = workouts.value.findIndex(w => w.id === id)
+    const row = workouts.value[index] ?? known
+    const counted = totalWorkouts.value > 0 ? 1 : 0
+    deletedIds.value = [...deletedIds.value, id]
+    workouts.value = workouts.value.filter(w => w.id !== id)
+    totalWorkouts.value -= counted
+    const restore = () => {
+      deletedIds.value = deletedIds.value.filter(x => x !== id)
+      if (!row) {
+        totalWorkouts.value += counted
+      } else if (!workouts.value.some(w => w.id === id)) {
+        const rows = [...workouts.value]
+        rows.splice(Math.max(0, index), 0, row)
+        workouts.value = rows.sort((a, b) => b.date.localeCompare(a.date))
+        totalWorkouts.value++
       }
     }
+
+    const enqueue = async (message: string, failure: () => string) => {
+      try {
+        await queueDelete(id)
+        // The queue hides the row from here; if the server refuses the delete, a reload shows it again
+        deletedIds.value = deletedIds.value.filter(x => x !== id)
+        return { success: true, message }
+      } catch (error: unknown) {
+        restore()
+        return { success: false, message: failure() || extractErrorMessage(error, '無法排入待同步清單') }
+      }
+    }
+
+    // If offline, queue the request
+    if (!isOnline.value || id.startsWith('pending-')) return enqueue('已排入待同步', () => '')
 
     try {
       const response = await sessionFetch<WorkoutResult>(`${apiUrl}/api/member/workouts/${id}`, {
@@ -487,21 +527,20 @@ export const useWorkouts = () => {
         headers: getAuthHeader(),
       })
 
-      if (response.success) {
-        optimisticRemoveWorkout(id)
+      if (!response.success) restore()
+      else {
+        statsRevision++
+        void fetchStats(statsPeriod)
       }
 
       return response
     } catch (error: unknown) {
-      if (!isRetryableError(error)) return { success: false, message: extractErrorMessage(error, '刪除運動記錄失敗') }
-      // Network error fallback: queue the request
-      try {
-        await queueDelete(id)
-        optimisticRemoveWorkout(id)
-        return { success: true, message: '網路異常，已排入待同步' }
-      } catch {
+      if (!isRetryableError(error)) {
+        restore()
         return { success: false, message: extractErrorMessage(error, '刪除運動記錄失敗') }
       }
+      // Network error fallback: queue the request
+      return enqueue('網路異常，已排入待同步', () => extractErrorMessage(error, '刪除運動記錄失敗'))
     }
   }
 

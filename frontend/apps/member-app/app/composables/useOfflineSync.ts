@@ -3,12 +3,17 @@
  * Thin wrapper over shared createOfflineSync with member-specific queue helpers
  */
 import { createOfflineSync } from '@shared/composables/useOfflineSyncCore'
+import { tokenSubject } from '@shared/utils/sessionFetch'
 
 const useOfflineSyncCore = createOfflineSync({
   getFetch: () => useSessionFetch(),
   dbName: 'gym-nexus-member',
   stateKeyPrefix: 'offline_sync_',
   getAuthHeaders: () => useAuthTokens().getAuthHeader(),
+  getOwner: () => {
+    const { refreshToken, accessToken } = useAuthTokens()
+    return tokenSubject(refreshToken.value) ?? tokenSubject(accessToken.value)
+  },
 })
 
 export const useOfflineSync = () => {

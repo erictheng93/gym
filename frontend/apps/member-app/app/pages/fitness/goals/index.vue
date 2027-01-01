@@ -69,7 +69,7 @@ const navigateToNew = () => {
       <button :aria-pressed="activeTab === 'abandoned'" @click="activeTab = 'abandoned'">已放棄</button>
     </div>
 
-    <div v-if="isLoading" class="stack" role="status" aria-label="載入中">
+    <div v-if="isLoading && displayedGoals.length === 0" class="stack" role="status" aria-label="載入中">
       <div v-for="n in 3" :key="n" class="skeleton" style="height: 92px; border-radius: var(--radius-2xl)" />
     </div>
 
@@ -87,7 +87,7 @@ const navigateToNew = () => {
       <button v-if="activeTab === 'active'" class="btn btn-primary" @click="navigateToNew">設定目標</button>
     </div>
 
-    <div v-else class="stack">
+    <div v-else class="stack" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
       <GoalCard
         v-for="goal in displayedGoals"
         :key="goal.id"

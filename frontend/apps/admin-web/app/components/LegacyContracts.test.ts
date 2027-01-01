@@ -97,7 +97,7 @@ it('links and unlinks, refreshing summaries without recording any more reads', a
   api.mockReturnValueOnce(new Promise(r => { resolve = r })).mockResolvedValueOnce({ data: [{ ...row, linked: true }] })
   await click('連結合約')
   expect(button('關閉').element.disabled).toBe(true)
-  expect(button('連結合約').element.disabled).toBe(true)
+  expect(button('處理中…').element.disabled).toBe(true)
   resolve({ data: { contract, version: '102', linked: true, linkReason: '核對' } })
   await flushPromises()
   expect(w.get('a').attributes('href')).toBe('/contracts/c')

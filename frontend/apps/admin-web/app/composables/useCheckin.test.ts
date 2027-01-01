@@ -79,16 +79,16 @@ describe('useCheckin', () => {
 
       const result = await performCheckin({ memberId: MEMBER_ID, branchId: BRANCH_ID })
 
-      expect(result?.alreadyCheckedIn).toBe(true)
+      expect(result).toMatchObject({ alreadyCheckedIn: true })
       expect(todayCheckins.value).toEqual([])
       expect(todayCount.value).toBe(3)
     })
 
-    it('returns null and shows the backend reason when entry is refused', async () => {
+    it('returns and shows the backend reason when entry is refused', async () => {
       api.mockRejectedValueOnce(new Error('剩餘次數不足'))
       const { performCheckin } = useCheckin()
 
-      expect(await performCheckin({ memberId: MEMBER_ID, branchId: BRANCH_ID })).toBeNull()
+      expect(await performCheckin({ memberId: MEMBER_ID, branchId: BRANCH_ID })).toEqual({ refused: '剩餘次數不足' })
       expect(mockHandleError).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ customMessage: '剩餘次數不足' }))
     })
   })

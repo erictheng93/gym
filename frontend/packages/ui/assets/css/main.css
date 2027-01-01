@@ -995,3 +995,6 @@ html {
 /* Dark-mode surface fixes for components that hard-code a surface */
 [data-theme='dark'] .toast, :root.theme-dark .toast, .dark .toast { background: rgba(58, 58, 60, 0.94); }
 [data-theme='dark'] .scrim, :root.theme-dark .scrim, .dark .scrim { background: rgba(0, 0, 0, 0.55); }
+
+/* Content that stays on screen while it is fetched again. The delay hides fast reloads completely. */
+.is-refreshing { opacity: .55; transition: opacity var(--duration-normal, 250ms) var(--ease-out, ease-out) 200ms; }

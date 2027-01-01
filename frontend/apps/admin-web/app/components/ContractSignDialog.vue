@@ -96,7 +96,7 @@ async function save() {
           <input v-model="birthday" type="date" class="input" required :max="toLocalDateString()" :disabled="busy">
           <span class="field__hint">請先補上生日，以確認是否需要法定代理人一起簽名。</span>
         </label>
-        <button class="btn btn-primary" :disabled="!birthday || busy">儲存生日</button>
+        <button class="btn btn-primary" :disabled="!birthday || busy">{{ busy ? '儲存中…' : '儲存生日' }}</button>
       </form>
       <template v-else-if="terms">
         <h3 ref="summary" class="title-3" tabindex="-1">合約摘要</h3>

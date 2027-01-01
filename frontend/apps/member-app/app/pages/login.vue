@@ -371,8 +371,8 @@ onUnmounted(() => {
             </button>
 
             <div class="resend">
-              <button v-if="countdown <= 0" type="button" class="btn btn-tinted-gray" @click="sendOtp">
-                重新發送驗證碼
+              <button v-if="countdown <= 0" type="button" class="btn btn-tinted-gray" :disabled="otpLoading" @click="sendOtp">
+                {{ otpLoading ? '發送中…' : '重新發送驗證碼' }}
               </button>
               <template v-else>
                 <span class="timer">

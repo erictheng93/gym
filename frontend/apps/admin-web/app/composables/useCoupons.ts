@@ -125,6 +125,8 @@ export const useCoupons = () => {
   const coupons = useState<ApiCoupon[]>('coupons', () => [])
   const isLoading = useState('coupons_loading', () => false)
   const totalCount = useState('coupons_total', () => 0)
+  // The query the rows on screen belong to
+  const shownKey = useState('coupons_key', () => '')
 
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateCouponReads = () => {
@@ -156,12 +158,15 @@ export const useCoupons = () => {
 
         coupons.value = response.data || []
         totalCount.value = Number(response.pagination?.total ?? coupons.value.length)
+        shownKey.value = key
       } catch (error) {
         if (!isCurrent()) return
         handleError(error, {
           context: 'useCoupons.fetchCoupons',
           customMessage: apiErrorMessage(error, '取得優惠券列表失敗')
         })
+        // A failed reload keeps its rows; rows of another query must not pose as the result
+        if (shownKey.value === key) return
         coupons.value = []
         totalCount.value = 0
       } finally {

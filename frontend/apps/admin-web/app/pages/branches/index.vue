@@ -77,7 +77,7 @@ const branchTypeLabel = (type: string) => {
       </section>
     </div>
 
-    <div v-if="isLoading" class="bento" role="status" :aria-label="MESSAGES.ACTIONS.LOADING">
+    <div v-if="isLoading && !branches.length" class="bento" role="status" :aria-label="MESSAGES.ACTIONS.LOADING">
       <div v-for="n in 3" :key="n" class="card span-4 skeleton" style="height: 240px" />
     </div>
 
@@ -87,7 +87,7 @@ const branchTypeLabel = (type: string) => {
       <NuxtLink v-if="isAdmin" to="/branches/new" class="btn btn-primary">{{ PAGES.BRANCHES.ADD_BRANCH }}</NuxtLink>
     </div>
 
-    <div v-else class="bento">
+    <div v-else class="bento" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
       <article
         v-for="(branch, i) in branches"
         :key="branch.id"

@@ -325,3 +325,26 @@ it.each(['manager', 'staff'])('labels how a lesson was checked in and lets a %s 
   }
   page.unmount()
 })
+
+it('keeps the list while reloading after a cancel, and when that reload fails', async () => {
+  vi.stubGlobal('definePageMeta', vi.fn())
+  vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'manager' }) }))
+  vi.stubGlobal('useBranches', () => ({ branches: ref([]), fetchBranches: vi.fn() }))
+  vi.stubGlobal('useToast', () => ({ success: vi.fn(), error: vi.fn() }))
+  let reject!: (reason: Error) => void
+  const row = { id: '1', sessionDate: '2030-02-01', startTime: '12:00', endTime: '13:00', status: 'BOOKED', memberName: '陳學員' }
+  const list = vi.fn().mockResolvedValueOnce({ data: [row], pagination: { totalPages: 1 } })
+    .mockImplementation(() => new Promise((_, fail) => { reject = fail }))
+  vi.stubGlobal('usePtSessions', () => ({ list, cancel: vi.fn().mockResolvedValue({ data: { dates: ['2030-02-01'] } }) }))
+  const page = mount(Page, mountOptions)
+  await flushPromises()
+  await page.get('tbody button').trigger('click')
+  await page.get('.cancel-actions .btn-danger').trigger('click')
+  await flushPromises()
+  expect(page.get('tbody tr').text()).toContain('已取消')
+  reject(new Error('連線中斷'))
+  await flushPromises()
+  expect(page.get('[role="alert"]').text()).toContain('連線中斷')
+  expect(page.get('tbody tr').text()).toContain('陳學員')
+  page.unmount()
+})

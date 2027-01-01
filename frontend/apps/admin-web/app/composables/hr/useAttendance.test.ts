@@ -677,15 +677,13 @@ describe('useAttendance', () => {
       )
     })
 
-    it('應該在錯誤時返回空陣列', async () => {
+    it('應該在錯誤時拋出，讓頁面區分載入失敗與沒有紀錄', async () => {
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
       mockFetchInstance.readItems.mockRejectedValueOnce(new Error('Error'))
 
       const { fetchEmployeeMonthlyAttendance } = useAttendance()
 
-      const result = await fetchEmployeeMonthlyAttendance('emp-1', 2025, 1)
-
-      expect(result).toEqual([])
+      await expect(fetchEmployeeMonthlyAttendance('emp-1', 2025, 1)).rejects.toThrow('Error')
 
       consoleErrorSpy.mockRestore()
     })

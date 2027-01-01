@@ -92,7 +92,7 @@ const selectMember = async (member: ApiMember) => {
 }
 
 const submit = async (override = false) => {
-  if (!selected.value || loadingContracts.value) return
+  if (!selected.value || loadingContracts.value || submitting.value) return
   if (override && !reasonValid.value) return
   submitting.value = true
   try {
@@ -129,7 +129,7 @@ const submit = async (override = false) => {
 
     <form class="search-row" @submit.prevent="search">
       <input v-model="query" type="text" class="input" placeholder="會員姓名、編號或電話" />
-      <button type="submit" class="btn btn-secondary btn-small" :disabled="searching">搜尋</button>
+      <button type="submit" class="btn btn-secondary btn-small" :disabled="searching">{{ searching ? '搜尋中…' : '搜尋' }}</button>
     </form>
 
     <ul v-if="results.length && !selected" class="member-results">
@@ -161,7 +161,7 @@ const submit = async (override = false) => {
       </label>
       <label v-if="nonCancellable" class="informed"><input v-model="informed" type="checkbox"> 已告知會員：此課程報名後不可取消</label>
       <button v-if="!needsOverride" type="button" class="btn btn-primary btn-small" :disabled="submitting || loadingContracts || (nonCancellable && !informed)" @click="submit(false)">
-        確認預約
+        {{ submitting ? '預約中…' : '確認預約' }}
       </button>
 
       <div v-if="needsOverride" class="override-box" data-testid="booking-override">
@@ -173,7 +173,7 @@ const submit = async (override = false) => {
         </label>
         <div class="override-actions">
           <button type="button" class="btn btn-primary btn-small" :disabled="submitting || loadingContracts || !reasonValid || (nonCancellable && !informed)" @click="submit(true)">
-            例外預約（體驗/補課）
+            {{ submitting ? '預約中…' : '例外預約（體驗/補課）' }}
           </button>
           <button type="button" class="btn btn-ghost btn-small" @click="needsOverride = false">取消</button>
         </div>

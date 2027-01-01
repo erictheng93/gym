@@ -19,6 +19,7 @@ const { member, getAuthHeader } = useMemberAuth()
 const toast = useToast()
 const pt = useMemberPt()
 const sessionFetch = useSessionFetch()
+const { getPendingRequests } = useOfflineSync()
 const apiUrl = useRuntimeConfig().public.apiBaseUrl
 const { contracts, fetchContracts } = useMemberContracts()
 const { token: qrToken, expiresAt: qrExpiry, status: qrStatus, refresh: refreshQr, start: startQr, stop: stopQr } = useCheckInQr()
@@ -44,16 +45,19 @@ async function loadInvites() {
 async function loadNextBooking() {
   const owner = member.value?.id
   if (!owner) return
+  // A cancellation that waits to sync is already cancelled for the member
+  const queued = await getPendingRequests().catch(() => [])
+  const cancelled = new Set(queued.filter(r => r.type === 'booking' && r.method === 'DELETE').map(r => r.optimisticId))
   const [group, personal] = await Promise.allSettled([
     sessionFetch<{ data: { bookings: ApiBooking[] } }>(
-      `${apiUrl}/api/member/bookings?upcoming=true&status=CONFIRMED&order=asc&limit=1`,
+      `${apiUrl}/api/member/bookings?upcoming=true&status=CONFIRMED&order=asc&limit=${Math.min(100, cancelled.size + 1)}`,
       { headers: getAuthHeader() }
     ),
     pt.sessions()
   ])
   if (member.value?.id !== owner) return
   bookingError.value = group.status === 'rejected' || personal.status === 'rejected'
-  const bookings = group.status === 'fulfilled' ? group.value.data.bookings.map(b => toBooking(b, owner)) : []
+  const bookings = group.status === 'fulfilled' ? group.value.data.bookings.filter(b => !cancelled.has(b.id)).map(b => toBooking(b, owner)) : []
   if (personal.status === 'fulfilled') {
     for (const session of personal.value) {
       if (session.status !== 'BOOKED') continue

@@ -114,7 +114,7 @@ describe('useBranches', () => {
       branches.value = [makeBranch()]
       await fetchBranches(false, true)
 
-      expect(branches.value).toEqual([])
+      expect(branches.value).toEqual([makeBranch()])
       expect(isLoading.value).toBe(false)
       expect(mockHandleError).toHaveBeenCalled()
     })
@@ -179,6 +179,17 @@ describe('useBranches', () => {
       expect(result).toEqual(created)
       expect(callsTo('/branches')[0]).toEqual(['/branches', { method: 'POST', body: input }])
       expect(callsTo('/branches')).toHaveLength(2)
+    })
+
+    it('不等列表重新載入就回傳', async () => {
+      const created = makeBranch({ name: '新店' })
+      mockFetchInstance.apiFetch
+        .mockResolvedValueOnce({ success: true, data: created })
+        .mockReturnValueOnce(new Promise(() => {}))
+
+      const { createBranch, branches } = useBranches()
+      expect(await createBranch(input)).toEqual(created)
+      expect(branches.value).toContainEqual(created)
     })
 
     it('後端回 400 時返回 null，並把後端訊息交給 handleError', async () => {

@@ -461,6 +461,18 @@ describe('HR attendance, shifts and payroll roles', () => {
       expect(data).toMatchObject({ employee_id: TEST_EMPLOYEE_ID, shift_schedule_id: SCHEDULE_A_ID, effective_date: '2026-01-01', end_date: null });
     });
 
+    it('POST refuses an overlapping assignment, also when sent twice at once, and allows it after removal', async () => {
+      const body = { employee_id: TEST_EMPLOYEE_ID, shift_schedule_id: SCHEDULE_A_ID, effective_date: '2026-01-01' };
+      const pair = await Promise.all([1, 2].map(() => send(managerToken, '/api/employee_shifts', 'POST', body)));
+      expect(pair.map(r => r.status).sort()).toEqual([201, 409]);
+      expect((await send(managerToken, '/api/employee_shifts', 'POST', { ...body, effective_date: '2026-03-01' })).status).toBe(409);
+
+      const id = (await pair.find(r => r.status === 201)!.json()).data.id;
+      // The page removes an assignment by ending it yesterday, here before it even started
+      await send(managerToken, `/api/employee_shifts/${id}`, 'PATCH', { end_date: '2025-12-31' });
+      expect((await send(managerToken, '/api/employee_shifts', 'POST', { ...body, effective_date: '2025-12-01' })).status).toBe(201);
+    });
+
     it('GET lists assignments, not shift schedules', async () => {
       const assignmentId = await createAssignment();
       const list = await (await send(staffToken, `/api/employee_shifts?employee_id=${TEST_EMPLOYEE_ID}`)).json();

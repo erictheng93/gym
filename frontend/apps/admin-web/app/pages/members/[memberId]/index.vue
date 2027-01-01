@@ -69,17 +69,23 @@ const loadError = ref(false)
 
 const memberId = computed(() => route.params.memberId as string)
 
-const coachAssignments = ref<Awaited<ReturnType<typeof fetchMemberCoaches>>>([])
+const coachAssignments = ref<NonNullable<Awaited<ReturnType<typeof fetchMemberCoaches>>>>([])
 const coaches = ref<Array<{ id: string; fullName: string }>>([])
 const coachForm = ref<{ coachId: string; role: 'PRIMARY' | 'SECONDARY' }>({ coachId: '', role: 'PRIMARY' })
-const coachBusy = ref(false)
+const isAssigning = ref(false)
 const coachOptions = computed(() => coaches.value
   .filter(coach => !coachAssignments.value.some(a => a.coachId === coach.id))
   .map(coach => ({ value: coach.id, label: coach.fullName })))
 const coachRoleOptions = Object.entries(COACH_ROLE_LABEL).map(([value, label]) => ({ value, label }))
 
+// Assignments being removed, so a reload that started earlier cannot bring them back
+const unassigning = new Set<string>()
+let coachRequest = 0
 const loadCoaches = async () => {
-  coachAssignments.value = await fetchMemberCoaches(memberId.value)
+  const request = ++coachRequest
+  const rows = await fetchMemberCoaches(memberId.value)
+  // a failed reload keeps the list; "no coach" would be a lie
+  if (rows && request === coachRequest) coachAssignments.value = rows.filter(row => !unassigning.has(row.id))
 }
 
 const loadCoachOptions = async () => {
@@ -87,25 +93,27 @@ const loadCoachOptions = async () => {
 }
 
 const handleAssignCoach = async () => {
-  if (!coachForm.value.coachId) return
-  coachBusy.value = true
+  if (!coachForm.value.coachId || isAssigning.value) return
+  isAssigning.value = true
   try {
     if (await assignCoach(memberId.value, { ...coachForm.value })) {
       coachForm.value.coachId = ''
-      await loadCoaches()
+      void loadCoaches()
     }
   } finally {
-    coachBusy.value = false
+    isAssigning.value = false
   }
 }
 
 const handleUnassignCoach = async (assignmentId: string) => {
-  coachBusy.value = true
-  try {
-    if (await unassignCoach(memberId.value, assignmentId)) await loadCoaches()
-  } finally {
-    coachBusy.value = false
-  }
+  const index = coachAssignments.value.findIndex(row => row.id === assignmentId)
+  if (index < 0) return
+  const [removed] = coachAssignments.value.splice(index, 1)
+  unassigning.add(assignmentId)
+  const done = await unassignCoach(memberId.value, assignmentId)
+  unassigning.delete(assignmentId)
+  if (done) void loadCoaches()
+  else if (!coachAssignments.value.some(row => row.id === assignmentId)) coachAssignments.value.splice(index, 0, removed!)
 }
 
 const memberships = ref<Awaited<ReturnType<typeof getMemberBranches>>>(null)
@@ -309,7 +317,6 @@ const handleDelete = async () => {
               <button
                 type="button"
                 class="btn btn-ghost btn-small"
-                :disabled="coachBusy"
                 :aria-label="`解除指派 ${assignment.coachName}`"
                 @click="handleUnassignCoach(assignment.id)"
               >
@@ -320,7 +327,7 @@ const handleDelete = async () => {
           <form class="coach-add" @submit.prevent="handleAssignCoach">
             <FormSelect v-model="coachForm.coachId" label="指派教練" placeholder="選擇教練" :options="coachOptions" />
             <FormSelect v-model="coachForm.role" label="角色" :options="coachRoleOptions" />
-            <button type="submit" class="btn btn-primary" :disabled="!coachForm.coachId || coachBusy">指派</button>
+            <button type="submit" class="btn btn-primary" :disabled="!coachForm.coachId || isAssigning">{{ isAssigning ? '指派中…' : '指派' }}</button>
           </form>
         </section>
       </div>

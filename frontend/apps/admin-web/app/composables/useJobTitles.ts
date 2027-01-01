@@ -143,6 +143,7 @@ export const useJobTitles = () => {
     try {
       await apiFetch(`/job-titles/${id}`, { method: 'DELETE' })
       invalidateJobTitleReads()
+      jobTitles.value = jobTitles.value.filter(jobTitle => jobTitle.id !== id)
       return true
     } catch (error) {
       handleError(error, {

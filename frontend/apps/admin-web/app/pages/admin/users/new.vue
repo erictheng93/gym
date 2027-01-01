@@ -20,7 +20,8 @@ const router = useRouter()
 const { tenantInfo, fetchTenantInfo } = useTenant()
 const minimum = computed(() => tenantInfo.value?.settings?.system?.securitySettings?.passwordMinLength ?? 8)
 onMounted(() => fetchTenantInfo())
-const { createUser, fetchAvailableEmployees, isLoading } = useUsers()
+const { createUser, fetchAvailableEmployees } = useUsers()
+const isSubmitting = ref(false)
 
 // Form state
 const formData = ref({
@@ -67,18 +68,23 @@ const validate = () => {
 
 // Submit
 const handleSubmit = async () => {
-  if (isLoading.value) return
+  if (isSubmitting.value) return
   if (!validate()) return
 
-  const result = await createUser({
-    email: formData.value.email,
-    password: formData.value.password,
-    role: formData.value.role,
-    employeeId: formData.value.employeeId || null
-  })
+  isSubmitting.value = true
+  try {
+    const result = await createUser({
+      email: formData.value.email,
+      password: formData.value.password,
+      role: formData.value.role,
+      employeeId: formData.value.employeeId || null
+    })
 
-  if (result.success) {
-    router.push('/admin/users')
+    if (result.success) {
+      await router.push('/admin/users')
+    }
+  } finally {
+    isSubmitting.value = false
   }
 }
 
@@ -186,8 +192,8 @@ onMounted(() => {
 
         <div class="form-actions">
           <NuxtLink to="/admin/users" class="btn btn-tinted-gray">取消</NuxtLink>
-          <button type="submit" class="btn btn-primary" :disabled="isLoading">
-            {{ isLoading ? '建立中...' : '建立使用者' }}
+          <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
+            {{ isSubmitting ? '建立中...' : '建立使用者' }}
           </button>
         </div>
       </form>

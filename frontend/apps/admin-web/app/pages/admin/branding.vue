@@ -41,6 +41,8 @@ const toast = useToast()
 // Loading states
 const isLoading = ref(true)
 const isSaving = ref(false)
+// Until the stored branding is on screen, saving would replace it with the defaults
+const loadFailed = ref(false)
 
 // Branding form
 const form = ref(JSON.parse(JSON.stringify(DEFAULT_BRANDING)))
@@ -48,48 +50,49 @@ const form = ref(JSON.parse(JSON.stringify(DEFAULT_BRANDING)))
 // Preview theme state
 const previewTheme = ref<'light' | 'dark'>('dark')
 
-// Fetch current branding on mount
-onMounted(async () => {
+async function loadBranding() {
+  isLoading.value = true
+  loadFailed.value = false
   try {
     const response = await fetch(`${config.public.apiUrl}/tenant/settings/branding`, {
       credentials: 'include'
     })
 
-    if (response.ok) {
-      const data = await response.json()
-      if (data.success && data.data) {
-        // Merge fetched data with defaults
-        form.value = {
-          brandName: data.data.brandName || 'GymNexus',
-          appSuffix: {
-            admin: data.data.appSuffix?.admin ?? '',
-            member: data.data.appSuffix?.member ?? '',
-            coach: data.data.appSuffix?.coach ?? 'Coach'
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const data = await response.json()
+    if (data.success && data.data) {
+      // Merge fetched data with defaults
+      form.value = {
+        brandName: data.data.brandName || 'GymNexus',
+        appSuffix: {
+          admin: data.data.appSuffix?.admin ?? '',
+          member: data.data.appSuffix?.member ?? '',
+          coach: data.data.appSuffix?.coach ?? 'Coach'
+        },
+        colors: {
+          admin: {
+            start: data.data.colors?.admin?.start || '#0a84ff',
+            end: data.data.colors?.admin?.end || '#5e5ce6'
           },
-          colors: {
-            admin: {
-              start: data.data.colors?.admin?.start || '#0a84ff',
-              end: data.data.colors?.admin?.end || '#5e5ce6'
-            },
-            member: {
-              start: data.data.colors?.member?.start || '#30d158',
-              end: data.data.colors?.member?.end || '#34c759'
-            },
-            coach: {
-              start: data.data.colors?.coach?.start || '#007AFF',
-              end: data.data.colors?.coach?.end || '#5856D6'
-            }
+          member: {
+            start: data.data.colors?.member?.start || '#30d158',
+            end: data.data.colors?.member?.end || '#34c759'
+          },
+          coach: {
+            start: data.data.colors?.coach?.start || '#007AFF',
+            end: data.data.colors?.coach?.end || '#5856D6'
           }
         }
       }
     }
   } catch (error) {
     console.error('Failed to fetch branding:', error)
-    toast.error('載入品牌設定失敗')
+    loadFailed.value = true
   } finally {
     isLoading.value = false
   }
-})
+}
+onMounted(loadBranding)
 
 // Save branding
 async function handleSave() {
@@ -167,7 +170,7 @@ function isPreset(current: string, preset: string) {
         <button type="button" class="btn btn-tinted-gray" :disabled="isSaving" @click="handleReset">
           重置預設
         </button>
-        <button type="button" class="btn btn-primary" :disabled="isSaving || isLoading" @click="handleSave">
+        <button type="button" class="btn btn-primary" :disabled="isSaving || isLoading || loadFailed" @click="handleSave">
           {{ isSaving ? '儲存中...' : '儲存變更' }}
         </button>
       </div>
@@ -176,6 +179,11 @@ function isPreset(current: string, preset: string) {
     <div v-if="isLoading" class="loading-container">
       <div class="spinner" />
       <p>載入中...</p>
+    </div>
+
+    <div v-else-if="loadFailed" class="alert alert--error" role="alert">
+      <span>載入品牌設定失敗，為避免覆蓋現有設定，暫時無法編輯。</span>
+      <button type="button" class="btn btn-secondary btn-small" @click="loadBranding">重試</button>
     </div>
 
     <div v-else class="brand-layout">

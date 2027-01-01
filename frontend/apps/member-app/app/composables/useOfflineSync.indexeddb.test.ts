@@ -16,7 +16,11 @@ vi.stubGlobal('useRuntimeConfig', () => ({
   public: { apiBaseUrl: 'http://localhost:8056' },
 }))
 
+const tokenOf = (sub: string) => `h.${btoa(JSON.stringify({ sub, type: 'refresh', jti: 'j' }))}.s`
+let refreshToken: string | null = null
 vi.stubGlobal('useAuthTokens', () => ({
+  accessToken: { value: null },
+  refreshToken: { value: refreshToken },
   getAuthHeader: () => ({ 'X-Member-Token': 'token123' }),
 }))
 
@@ -64,8 +68,8 @@ describe('useOfflineSync with IndexedDB', () => {
 
   describe('Queue Operations', () => {
     it('allows logout to finish when a queued clear transaction aborts', async () => {
-      const original = IDBObjectStore.prototype.clear
-      const abort = vi.spyOn(IDBObjectStore.prototype, 'clear').mockImplementationOnce(function (this: IDBObjectStore) {
+      const original = IDBObjectStore.prototype.getAll
+      const abort = vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementationOnce(function (this: IDBObjectStore) {
         const request = original.call(this)
         this.transaction.abort()
         return request
@@ -77,11 +81,49 @@ describe('useOfflineSync with IndexedDB', () => {
       }
     })
 
+    it('keeps unsent work through a session expiry and sends it only for the account that queued it', async () => {
+      const sync = useOfflineSync()
+      try {
+        refreshToken = tokenOf('member-a')
+        const id = await sync.queueCancelBooking('booking-1')
+        mockFetch.mockImplementationOnce(() => { sync.suspendSync(); return Promise.reject({ status: 401 }) })
+        await sync.syncPendingRequests()
+        mockFetch.mockClear()
+
+        refreshToken = tokenOf('member-b')
+        await sync.loadPendingCount()
+        expect(await sync.getPendingRequests()).toEqual([])
+        await sync.syncPendingRequests()
+        await sync.clearQueue()
+        expect(mockFetch).not.toHaveBeenCalled()
+
+        refreshToken = tokenOf('member-a')
+        expect((await sync.getPendingRequests()).map(row => row.id)).toEqual([id])
+        mockFetch.mockResolvedValue({ success: true })
+        await sync.syncPendingRequests()
+        expect(mockFetch).toHaveBeenCalledTimes(1)
+        expect(await sync.getPendingRequests()).toEqual([])
+      } finally {
+        refreshToken = null
+      }
+    })
+
+    it('announces a sync only when it settled something', async () => {
+      const sync = useOfflineSync()
+      await sync.queueCancelBooking('booking-1')
+      mockFetch.mockRejectedValueOnce({ status: 503 })
+      await sync.syncPendingRequests()
+      expect(sync.lastSyncAt.value).toBeNull()
+      mockFetch.mockResolvedValue({ success: true })
+      await sync.syncPendingRequests()
+      expect(sync.lastSyncAt.value).not.toBeNull()
+    })
+
     it('shares one database open across concurrent startup operations', async () => {
       const open = vi.spyOn(indexedDB, 'open')
       try {
         const sync = createOfflineSync({
-          dbName: 'concurrent-startup', stateKeyPrefix: 'startup_', getAuthHeaders: () => ({}),
+          dbName: 'concurrent-startup', stateKeyPrefix: 'startup_', getAuthHeaders: () => ({}), getOwner: () => null,
         })()
         await Promise.all([sync.getCache('first'), sync.getPendingRequests(), sync.pruneExpiredCache()])
         expect(open).toHaveBeenCalledTimes(1)

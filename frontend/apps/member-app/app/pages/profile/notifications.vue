@@ -134,7 +134,6 @@ const {
   getNotificationTypeLabel,
 } = useNotificationPreferences()
 
-const isSaving = ref(false)
 const activeTab = ref<'settings' | 'history'>('settings')
 
 // Load data on mount
@@ -168,104 +167,62 @@ const handlePushUnsubscribe = async () => {
   }
 }
 
-// Handle channel toggle
-const handleChannelToggle = async (channel: 'email' | 'sms') => {
-  if (!preferences.value || isSaving.value) return
+// One write per switch at a time; the other switches stay usable
+const saving = reactive(new Set<keyof NonNullable<typeof preferences.value>>())
 
-  const key = `enable_${channel}` as keyof typeof preferences.value
+const toggle = async (key: Parameters<typeof togglePreference>[0], done: (on: boolean) => string) => {
+  if (!preferences.value || saving.has(key)) return
+
   const newValue = !preferences.value[key]
-
-  isSaving.value = true
+  saving.add(key)
   try {
-    const success = await togglePreference(key, newValue)
-
-    if (success) {
-      addToast({
-        message: `${getChannelLabel(channel)} 通知已${newValue ? '開啟' : '關閉'}`,
-        type: 'success'
-      })
+    if (await togglePreference(key, newValue)) {
+      addToast({ message: done(newValue), type: 'success' })
     } else {
       addToast({ message: '更新失敗，請稍後再試', type: 'error' })
     }
   } finally {
-    isSaving.value = false
+    saving.delete(key)
   }
 }
 
-// Handle notification type toggle
-const handleTypeToggle = async (key: NotificationTypeKey) => {
-  if (!preferences.value || isSaving.value) return
+const handleChannelToggle = (channel: 'email' | 'sms') =>
+  toggle(`enable_${channel}`, on => `${getChannelLabel(channel)} 通知已${on ? '開啟' : '關閉'}`)
+const handleTypeToggle = (key: NotificationTypeKey) => toggle(key, () => '設定已儲存')
+const handleQuietHoursToggle = () => toggle('quiet_hours_enabled', on => `勿擾時段已${on ? '開啟' : '關閉'}`)
+const handleSmsFallbackToggle = () => toggle('sms_fallback_enabled', () => '備用簡訊設定已更新')
 
-  const newValue = !preferences.value[key]
+// The pair the server last accepted; set only while a save runs
+let confirmedTimes: { quiet_hours_start: string, quiet_hours_end: string } | null = null
+const quietTimes = () => ({
+  quiet_hours_start: preferences.value!.quiet_hours_start,
+  quiet_hours_end: preferences.value!.quiet_hours_end,
+})
 
-  isSaving.value = true
-  try {
-    const toggleSuccess = await togglePreference(key, newValue)
+const handleQuietHoursChange = async (key: 'quiet_hours_start' | 'quiet_hours_end', event: Event) => {
+  if (!preferences.value) return
 
-    if (toggleSuccess) {
-      addToast({ message: '設定已儲存', type: 'success' })
-    } else {
+  const before = quietTimes()
+  preferences.value[key] = (event.target as HTMLInputElement).value
+  // The running save picks up the newest pair
+  if (confirmedTimes) return
+
+  confirmedTimes = before
+  let sent = quietTimes()
+  for (;;) {
+    if (!await updatePreferences(sent)) {
+      Object.assign(preferences.value!, confirmedTimes)
+      confirmedTimes = null
       addToast({ message: '更新失敗，請稍後再試', type: 'error' })
+      return
     }
-  } finally {
-    isSaving.value = false
+    confirmedTimes = sent
+    const latest = quietTimes()
+    if (latest.quiet_hours_start === sent.quiet_hours_start && latest.quiet_hours_end === sent.quiet_hours_end) break
+    sent = latest
   }
-}
-
-// Handle quiet hours toggle
-const handleQuietHoursToggle = async () => {
-  if (!preferences.value || isSaving.value) return
-
-  const newValue = !preferences.value.quiet_hours_enabled
-
-  isSaving.value = true
-  try {
-    const success = await togglePreference('quiet_hours_enabled', newValue)
-
-    if (success) {
-      addToast({
-        message: `勿擾時段已${newValue ? '開啟' : '關閉'}`,
-        type: 'success'
-      })
-    }
-  } finally {
-    isSaving.value = false
-  }
-}
-
-// Handle quiet hours time update
-const handleQuietHoursUpdate = async () => {
-  if (!preferences.value || isSaving.value) return
-
-  isSaving.value = true
-  try {
-    const success = await updatePreferences({
-      quiet_hours_start: preferences.value.quiet_hours_start,
-      quiet_hours_end: preferences.value.quiet_hours_end,
-    })
-
-    if (success) {
-      addToast({ message: '勿擾時段已更新', type: 'success' })
-    }
-  } finally {
-    isSaving.value = false
-  }
-}
-
-// Handle SMS fallback toggle
-const handleSmsFallbackToggle = async () => {
-  if (!preferences.value || isSaving.value) return
-
-  isSaving.value = true
-  try {
-    const success = await togglePreference('sms_fallback_enabled', !preferences.value.sms_fallback_enabled)
-
-    if (success) {
-      addToast({ message: '備用簡訊設定已更新', type: 'success' })
-    }
-  } finally {
-    isSaving.value = false
-  }
+  confirmedTimes = null
+  addToast({ message: '勿擾時段已更新', type: 'success' })
 }
 
 // Load history when tab switches
@@ -372,7 +329,7 @@ const getStatusLabel = (status: string) => {
               role="switch"
               aria-label="Email 通知"
               :aria-checked="!!preferences?.enable_email"
-              :disabled="isSaving"
+              :aria-busy="saving.has('enable_email')"
               @click="handleChannelToggle('email')"
             ></button>
             <NuxtLink v-else to="/profile" class="btn btn-tinted-gray">設定 Email</NuxtLink>
@@ -395,7 +352,7 @@ const getStatusLabel = (status: string) => {
               role="switch"
               aria-label="簡訊通知"
               :aria-checked="!!preferences?.enable_sms"
-              :disabled="isSaving"
+              :aria-busy="saving.has('enable_sms')"
               @click="handleChannelToggle('sms')"
             ></button>
           </div>
@@ -419,7 +376,7 @@ const getStatusLabel = (status: string) => {
               role="switch"
               :aria-label="option.label"
               :aria-checked="!!preferences[option.key]"
-              :disabled="isSaving"
+              :aria-busy="saving.has(option.key)"
               @click="handleTypeToggle(option.key)"
             ></button>
           </div>
@@ -446,19 +403,19 @@ const getStatusLabel = (status: string) => {
               role="switch"
               aria-label="勿擾模式"
               :aria-checked="!!preferences.quiet_hours_enabled"
-              :disabled="isSaving"
+              :aria-busy="saving.has('quiet_hours_enabled')"
               @click="handleQuietHoursToggle"
             ></button>
           </div>
           <div v-if="preferences.quiet_hours_enabled" class="times">
             <div class="field">
               <label class="field__label" for="quiet-start">開始時間</label>
-              <input id="quiet-start" v-model="preferences.quiet_hours_start" class="input" type="time" @change="handleQuietHoursUpdate" />
+              <input id="quiet-start" :value="preferences.quiet_hours_start" class="input" type="time" @change="handleQuietHoursChange('quiet_hours_start', $event)" />
             </div>
             <span class="sep">至</span>
             <div class="field">
               <label class="field__label" for="quiet-end">結束時間</label>
-              <input id="quiet-end" v-model="preferences.quiet_hours_end" class="input" type="time" @change="handleQuietHoursUpdate" />
+              <input id="quiet-end" :value="preferences.quiet_hours_end" class="input" type="time" @change="handleQuietHoursChange('quiet_hours_end', $event)" />
             </div>
           </div>
         </section>
@@ -479,7 +436,7 @@ const getStatusLabel = (status: string) => {
                 role="switch"
                 aria-label="簡訊備用"
                 :aria-checked="!!preferences.sms_fallback_enabled"
-                :disabled="isSaving"
+                :aria-busy="saving.has('sms_fallback_enabled')"
                 @click="handleSmsFallbackToggle"
               ></button>
             </div>

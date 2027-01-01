@@ -154,7 +154,7 @@ async function submitChange() {
         <p v-if="dialogError" class="dialog-error" role="alert">{{ dialogError }}</p>
         <p v-else-if="left" class="dialog-error" data-testid="schedule-left">{{ left > 0 ? '還差' : '超過' }} {{ money(Math.abs(left)) }}</p>
         <button type="button" class="btn btn-tinted-gray" :disabled="saving" @click="scheduleOpen = false">取消</button>
-        <button type="submit" form="schedule-form" class="btn btn-primary" :disabled="saving || !!left">儲存</button>
+        <button type="submit" form="schedule-form" class="btn btn-primary" :disabled="saving || !!left">{{ saving ? '儲存中…' : '儲存' }}</button>
       </template>
     </AppModal>
 
@@ -173,7 +173,7 @@ async function submitChange() {
         <p v-if="dialogError" class="dialog-error" role="alert">{{ dialogError }}</p>
         <button type="button" class="btn btn-tinted-gray" :disabled="saving" @click="change = null">取消</button>
         <button type="submit" form="instalment-form" class="btn" :class="change?.kind === 'writeOff' ? 'btn-solid-danger' : 'btn-primary'" :disabled="saving || !reason.trim()">
-          {{ change?.kind === 'writeOff' ? '確認沖銷' : '儲存' }}
+          {{ saving ? '處理中…' : change?.kind === 'writeOff' ? '確認沖銷' : '儲存' }}
         </button>
       </template>
     </AppModal>

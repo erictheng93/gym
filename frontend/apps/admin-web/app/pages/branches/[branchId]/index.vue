@@ -33,6 +33,7 @@ const branch = ref<ApiBranch | null>(null)
 const employees = ref<ApiEmployee[]>([])
 const isLoading = ref(true)
 const isDeleting = ref(false)
+const isArchiving = ref(false)
 const showDeleteModal = ref(false)
 const showArchiveModal = ref(false)
 
@@ -72,10 +73,11 @@ const avatarTones = ['lavender', 'sky', 'peach', 'mint'] as const
 const avatarTone = (i: number) => `avatar--${avatarTones[i % avatarTones.length]}`
 
 const handleToggleStatus = async () => {
-  if (!branch.value) return
+  if (!branch.value || isArchiving.value) return
   const newStatus = isBranchActive(branch.value) ? 'archived' : 'published'
   // updateBranch toasts the backend's reason and returns null on failure
-  const updated = await updateBranch(branch.value.id, { status: newStatus })
+  isArchiving.value = true
+  const updated = await updateBranch(branch.value.id, { status: newStatus }).finally(() => { isArchiving.value = false })
   if (!updated) return
   branch.value.status = updated.status
   useToast().success(newStatus === 'published' ? MESSAGES.SUCCESS.BRANCH_ACTIVATED : MESSAGES.SUCCESS.BRANCH_ARCHIVED)
@@ -83,7 +85,7 @@ const handleToggleStatus = async () => {
 }
 
 const handleDelete = async () => {
-  if (!branch.value) return
+  if (!branch.value || isDeleting.value) return
   isDeleting.value = true
   try {
     // deleteBranch toasts the backend's reason (HQ, branch with employees, no permission) and returns false
@@ -228,7 +230,7 @@ const handleDelete = async () => {
 
     <!-- Archive Modal -->
     <Teleport to="body">
-      <div v-if="showArchiveModal" class="branch-overlay" @click.self="showArchiveModal = false">
+      <div v-if="showArchiveModal" class="branch-overlay" @click.self="!isArchiving && (showArchiveModal = false)">
         <div class="modal branch-modal" role="dialog" aria-modal="true" aria-labelledby="archive-title">
           <div class="modal-icon" :class="branch && isBranchActive(branch) ? 'modal-icon-warning' : 'modal-icon-success'">
             <svg v-if="branch && isBranchActive(branch)" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></svg>
@@ -241,9 +243,9 @@ const handleDelete = async () => {
             {{ branch && isBranchActive(branch) ? PAGES.BRANCHES.CONFIRM_ARCHIVE : `確定要啟用「${branch?.name}」嗎？` }}
           </p>
           <div class="modal-actions">
-            <button type="button" class="btn btn-tinted-gray" @click="showArchiveModal = false">{{ MESSAGES.FORM.CANCEL }}</button>
-            <button type="button" data-testid="archive-confirm" class="btn" :class="branch && isBranchActive(branch) ? 'btn-warn' : 'btn-primary'" @click="handleToggleStatus">
-              {{ MESSAGES.ACTIONS.CONFIRM }}
+            <button type="button" class="btn btn-tinted-gray" :disabled="isArchiving" @click="showArchiveModal = false">{{ MESSAGES.FORM.CANCEL }}</button>
+            <button type="button" data-testid="archive-confirm" class="btn" :class="branch && isBranchActive(branch) ? 'btn-warn' : 'btn-primary'" :disabled="isArchiving" @click="handleToggleStatus">
+              {{ isArchiving ? '處理中…' : MESSAGES.ACTIONS.CONFIRM }}
             </button>
           </div>
         </div>

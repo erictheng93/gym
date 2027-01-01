@@ -136,7 +136,10 @@ const contractApiBase = useRuntimeConfig().public.apiBaseUrl
 
 const contractId = computed(() => route.params.contractId as string)
 
+let loadSeq = 0
+// Also the refresh after a write: the contract on screen stays until a newer one arrives
 const loadContract = async () => {
+  const seq = ++loadSeq
   isLoading.value = true
   try {
     // getContract / fetchPayments show their own error toasts
@@ -147,14 +150,15 @@ const loadContract = async () => {
       getPaymentStats(undefined, undefined, undefined, contractId.value),
       ofContract(contractId.value).catch(() => {
         useToast().error('分期資料載入失敗，請重新整理')
-        return []
+        return null
       })
     ])
+    if (seq !== loadSeq || !contractData) return
     contract.value = contractData
     paymentStats.value = stats
-    receivables.value = instalments
+    if (instalments) receivables.value = instalments
   } finally {
-    isLoading.value = false
+    if (seq === loadSeq) isLoading.value = false
   }
 }
 
@@ -218,17 +222,31 @@ const getLogTypeLabel = (type: string) => {
 
 /** Runs one contract action; on failure the composable has already shown the backend's reason */
 const runAction = async (action: () => Promise<unknown>, successMessage: string, onSuccess?: () => void) => {
+  if (isProcessing.value) return
   isProcessing.value = true
   try {
-    if (await action()) {
+    const result = await action()
+    if (result) {
+      showWritten(result)
       onSuccess?.()
       useToast().success(successMessage)
-      await loadContract()
+      void loadContract()
     }
   } finally {
     isProcessing.value = false
   }
 }
+
+/** Shows the new state at once when the response is a contract row; the refresh brings the rest */
+const showWritten = (result: unknown) => {
+  const row = ((result as { contract?: unknown }).contract ?? result) as Partial<ContractDetail>
+  if (!contract.value || !row.status) return
+  const { status, startDate, endDate } = row
+  contract.value = { ...contract.value, status, ...(startDate && { startDate }), ...(endDate && { endDate }) }
+}
+
+/** Which header or card button is waiting, so only that one changes its label */
+const running = ref<'' | 'activate' | 'renew' | 'deliver' | 'coupon'>('')
 
 // 暫停合約（日期驗證、天數計算與延長到期日都由後端處理）
 const isPauseRangeValid = computed(() =>
@@ -299,7 +317,9 @@ const handleActivate = async () => {
   if (!confirmed) return
 
   const id = contract.value.id
+  running.value = 'activate'
   await runAction(() => activateContract(id), MESSAGES.SUCCESS.CONTRACT_ACTIVATED)
+  running.value = ''
 }
 
 const status = computed(() => contract.value?.status)
@@ -343,13 +363,15 @@ const openCouponModal = () => {
 
 const checkCoupon = async () => {
   const code = couponCode.value.trim()
-  if (!contract.value || !code) return
+  if (!contract.value || !code || isProcessing.value) return
   isProcessing.value = true
+  running.value = 'coupon'
   try {
     const result = await validateCoupon(code, contract.value.totalAmount, contract.value.memberId)
     if (code === couponCode.value.trim()) couponCheck.value = result
   } finally {
     isProcessing.value = false
+    running.value = ''
   }
 }
 
@@ -454,7 +476,7 @@ const openTransferModal = () => {
 }
 
 const handleTransfer = async () => {
-  if (!contract.value || !transferForm.member || !isTransferFeeValid.value) return
+  if (!contract.value || !transferForm.member || !isTransferFeeValid.value || isProcessing.value) return
   const id = contract.value.id
   isProcessing.value = true
   try {
@@ -485,8 +507,10 @@ const handleRenew = async () => {
   })
   if (!confirmed) return
 
+  if (isProcessing.value) return
   const id = contract.value.id
   isProcessing.value = true
+  running.value = 'renew'
   try {
     const renewed = await renewContract(id)
     if (renewed) {
@@ -496,6 +520,7 @@ const handleRenew = async () => {
     }
   } finally {
     isProcessing.value = false
+    running.value = ''
   }
 }
 
@@ -508,13 +533,15 @@ const deliver = async () => {
   const message = (deliveredOn ? '審閱期會重新計算。請重新下載合約並交給會員。' : '')
     + '最早 ' + first + ' 可簽名。' + (shift ? '起始日會改為 ' + first + '，到期日順延相同天數。' : '')
   if (!await confirm({ title: deliveredOn ? '重新交付合約？' : '交付合約供審閱？', message, confirmText: '確認交付' })) return
+  running.value = 'deliver'
   await runAction(() => deliverContractForReview(current.id), '已記錄交付日，請下載審閱用合約交給會員。')
+  running.value = ''
 }
 
-const signed = async () => {
+const signed = () => {
   showSignModal.value = false
   useToast().success(MESSAGES.SUCCESS.CONTRACT_SIGNED)
-  await loadContract()
+  void loadContract()
 }
 
 // 打開延期 Modal
@@ -536,7 +563,7 @@ const openTerminateModal = () => {
 <template>
   <div class="page contract-detail-page">
     <!-- Loading State -->
-    <div v-if="isLoading" class="loading-container">
+    <div v-if="isLoading && !contract" class="loading-container">
       <div class="loading-spinner-large" />
       <p class="text-secondary mt-md">{{ MESSAGES.ACTIONS.LOADING }}</p>
     </div>
@@ -563,7 +590,7 @@ const openTerminateModal = () => {
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" />
             </svg>
-            {{ PAGES.CONTRACTS.ACTIVATE_CONTRACT }}
+            {{ running === 'activate' ? MESSAGES.ACTIONS.PROCESSING : PAGES.CONTRACTS.ACTIVATE_CONTRACT }}
           </button>
           <button v-if="canUseCoupon" class="btn btn-secondary" :disabled="isProcessing" @click="openCouponModal">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -605,7 +632,7 @@ const openTerminateModal = () => {
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 12a9 9 0 1 1-3-6.7L21 8" /><path d="M21 3v5h-5" />
             </svg>
-            {{ PAGES.CONTRACTS.RENEW_CONTRACT }}
+            {{ running === 'renew' ? MESSAGES.ACTIONS.PROCESSING : PAGES.CONTRACTS.RENEW_CONTRACT }}
           </button>
           <button v-if="canTerminate" class="btn btn-danger-soft" @click="openTerminateModal">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -713,7 +740,7 @@ const openTerminateModal = () => {
               </p>
               <p v-else class="review-date">尚未交付</p>
               <button class="btn btn-secondary btn-small" data-testid="deliver" :disabled="isProcessing" @click="deliver">
-                {{ review.deliveredOn ? '重新交付' : '交付合約供審閱' }}
+                {{ running === 'deliver' ? MESSAGES.ACTIONS.PROCESSING : review.deliveredOn ? '重新交付' : '交付合約供審閱' }}
               </button>
             </template>
             <a v-if="isSigned || review?.deliveredOn" class="btn btn-secondary btn-small" :href="`${contractApiBase}/api/pdf/contracts/${contract.id}/pdf`">
@@ -827,6 +854,14 @@ const openTerminateModal = () => {
       </div>
     </template>
 
+    <div v-else class="card">
+      <EmptyState title="無法載入合約" description="合約可能不存在，或您沒有權限查看" />
+      <div class="retry">
+        <button type="button" class="btn btn-secondary" @click="router.back()">{{ MESSAGES.ACTIONS.BACK }}</button>
+        <button type="button" class="btn btn-primary" data-testid="retry-contract" @click="loadContract">重試</button>
+      </div>
+    </div>
+
     <!-- Pause Modal -->
     <Teleport to="body">
       <div v-if="showPauseModal" class="modal-overlay" @click.self="showPauseModal = false">
@@ -892,7 +927,7 @@ const openTerminateModal = () => {
                   @input="couponCheck = null"
                   @keydown.enter.prevent="checkCoupon"
                 />
-                <button class="btn btn-secondary" data-testid="check-coupon" :disabled="isProcessing || !couponCode.trim()" @click="checkCoupon">{{ PAGES.CONTRACTS.CHECK_COUPON }}</button>
+                <button class="btn btn-secondary" data-testid="check-coupon" :disabled="isProcessing || !couponCode.trim()" @click="checkCoupon">{{ running === 'coupon' ? MESSAGES.ACTIONS.PROCESSING : PAGES.CONTRACTS.CHECK_COUPON }}</button>
               </div>
               <span v-if="couponCheck && !couponCheck.valid" class="input-hint text-error" role="alert">{{ couponCheck.reason }}</span>
             </div>
@@ -1174,6 +1209,13 @@ const openTerminateModal = () => {
 
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+
+.retry {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-sm);
+  padding-bottom: var(--space-lg);
 }
 
 /* Header */

@@ -79,7 +79,7 @@ export const useTeachingMaterials = () => {
     isLoading.value = true
     const data = await run('fetchMaterials', '取得教材列表失敗', async () =>
       (await apiFetch<TeachingMaterial[]>('/teaching-materials')).data ?? [])
-    materials.value = data ?? []
+    if (data) materials.value = data
     isLoading.value = false
   }
 
@@ -93,9 +93,12 @@ export const useTeachingMaterials = () => {
     (await run('updateMaterial', '更新教材失敗', () =>
       apiFetch(`/teaching-materials/${id}`, { method: 'PATCH', body: input }))) !== null
 
-  const deleteMaterial = async (id: string) =>
-    (await run('deleteMaterial', '刪除教材失敗', () =>
+  const deleteMaterial = async (id: string) => {
+    const deleted = (await run('deleteMaterial', '刪除教材失敗', () =>
       apiFetch(`/teaching-materials/${id}`, { method: 'DELETE' }))) !== null
+    if (deleted) materials.value = materials.value.filter(m => m.id !== id)
+    return deleted
+  }
 
   return { materials, isLoading, fetchMaterials, getMaterial, createMaterial, updateMaterial, deleteMaterial }
 }
