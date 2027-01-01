@@ -16,7 +16,8 @@
               <span class="stat__label">今日打卡</span>
               <p class="punch__state">{{ punchState }}</p>
             </div>
-            <button class="btn btn-primary" :disabled="punching || !isOnline" @click="punch">{{ isOpen ? '下班打卡' : '上班打卡' }}</button>
+            <button v-if="punchStatus === 'failed'" type="button" class="btn btn-secondary" @click="loadPunch">重試</button>
+            <button v-else class="btn btn-primary" :disabled="punching || !isOnline || punchStatus !== 'ready'" @click="punch">{{ isOpen ? '下班打卡' : '上班打卡' }}{{ punching ? '中…' : '' }}</button>
           </div>
           <p v-if="!isOnline" class="text-footnote text-secondary">目前離線，無法打卡，請改用<NuxtLink to="/account/makeup">補打卡申請</NuxtLink></p>
         </section>
@@ -185,8 +186,20 @@ const toast = useToast()
 const { isOnline } = useOfflineSync()
 const attendance = useCoachAttendance()
 const punching = ref(false)
+// Without today's record, "not clocked in" would be a guess.
+const punchStatus = ref<'loading' | 'ready' | 'failed'>('loading')
+const loadPunch = async () => {
+  punchStatus.value = 'loading'
+  try {
+    await attendance.load()
+    punchStatus.value = 'ready'
+  } catch {
+    punchStatus.value = 'failed'
+  }
+}
 const isOpen = computed(() => !!attendance.record.value && !attendance.record.value.checkOut)
 const punchState = computed(() => {
+  if (punchStatus.value !== 'ready') return punchStatus.value === 'failed' ? '無法取得打卡狀態' : '讀取中…'
   const record = attendance.record.value
   if (!record) return '尚未上班'
   if (!record.checkOut) return `${formatTime(record.checkIn ?? '')} 上班`
@@ -270,7 +283,7 @@ const getStatusText = (status: string) => {
 
 onMounted(() => {
   fetchTodayClasses()
-  attendance.load().catch(() => {})
+  loadPunch()
   fetchStudents({ limit: 100 }, true).catch(() => {})
 })
 </script>

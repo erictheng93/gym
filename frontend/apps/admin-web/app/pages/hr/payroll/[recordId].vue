@@ -29,6 +29,13 @@ const {
 } = usePayroll()
 const { canViewPayroll, canWritePayroll, canPay } = useHrAccess()
 const { user } = useAuth()
+
+// currentSalaryRecord outlives the page: never show the previous person's slip
+if (currentSalaryRecord.value?.id !== recordId.value) currentSalaryRecord.value = null
+
+// The write in flight; all the slip's actions wait for it
+const busy = ref<'' | 'save' | 'approve' | 'pay'>('')
+
 const canAdjust = computed(() => canWritePayroll.value && ['admin', 'manager'].includes(user.value?.role ?? '')
   && currentSalaryRecord.value?.status === 'PENDING'
   && currentSalaryRecord.value.employee_id !== user.value?.employeeId)
@@ -108,6 +115,8 @@ const flowStage = computed(() => ({ PENDING: 1, APPROVED: 2, PAID: 4 })[currentS
 
 // Save edits
 const saveEdits = async () => {
+  if (busy.value) return
+  busy.value = 'save'
   try {
     // Send only what was changed: a sent commission or bonus counts as set by hand and survives recalculation
     const record = currentSalaryRecord.value
@@ -115,53 +124,54 @@ const saveEdits = async () => {
       key === 'notes' ? value !== (record?.notes || '') : Number(value) !== (Number(record?.[key as keyof typeof editForm.value]) || 0)))
     await updateSalaryRecord(recordId.value, changes)
     toast.success('薪資明細已更新')
-    isEditing.value = false
+    // the server works out the new amounts, so keep the form until they arrive
     await fetchSalaryRecord(recordId.value)
+    isEditing.value = false
     syncEditForm()
   } catch (error) {
     toast.error(apiErrorMessage(error, '更新失敗'))
+  } finally {
+    busy.value = ''
+  }
+}
+
+// The status changes only after the server confirms; the rest of the slip reloads behind it
+const changeStatus = async (action: 'approve' | 'pay', options: Parameters<typeof confirm>[0], write: (id: string) => Promise<void>,
+  status: 'APPROVED' | 'PAID', done: string, failed: string) => {
+  if (busy.value) return
+  const confirmed = await confirm(options)
+  if (!confirmed || busy.value) return
+
+  const id = recordId.value
+  busy.value = action
+  try {
+    await write(id)
+    if (currentSalaryRecord.value?.id === id) currentSalaryRecord.value.status = status
+    isEditing.value = false
+    toast.success(done)
+    void fetchSalaryRecord(id)
+  } catch (error) {
+    toast.error(apiErrorMessage(error, failed))
+  } finally {
+    busy.value = ''
   }
 }
 
 // Approve salary
-const handleApprove = async () => {
-  const confirmed = await confirm({
-    title: '核准薪資',
-    message: '確定要核准此薪資紀錄嗎？',
-    confirmText: '確定核准',
-    confirmVariant: 'primary'
-  })
-
-  if (!confirmed) return
-
-  try {
-    await approveSalary(recordId.value)
-    toast.success('薪資已核准')
-    await fetchSalaryRecord(recordId.value)
-  } catch (error) {
-    toast.error(apiErrorMessage(error, '核准失敗'))
-  }
-}
+const handleApprove = () => changeStatus('approve', {
+  title: '核准薪資',
+  message: '確定要核准此薪資紀錄嗎？',
+  confirmText: '確定核准',
+  confirmVariant: 'primary'
+}, approveSalary, 'APPROVED', '薪資已核准', '核准失敗')
 
 // Mark as paid
-const handlePaid = async () => {
-  const confirmed = await confirm({
-    title: '標記已發放',
-    message: '確定要將此薪資標記為已發放嗎？',
-    confirmText: '確定',
-    confirmVariant: 'primary'
-  })
-
-  if (!confirmed) return
-
-  try {
-    await markAsPaid(recordId.value)
-    toast.success('已標記為已發放')
-    await fetchSalaryRecord(recordId.value)
-  } catch (error) {
-    toast.error(apiErrorMessage(error, '操作失敗'))
-  }
-}
+const handlePaid = () => changeStatus('pay', {
+  title: '標記已發放',
+  message: '確定要將此薪資標記為已發放嗎？',
+  confirmText: '確定',
+  confirmVariant: 'primary'
+}, markAsPaid, 'PAID', '已標記為已發放', '操作失敗')
 </script>
 
 <template>
@@ -174,16 +184,16 @@ const handlePaid = async () => {
     >
       <template v-if="canViewPayroll" #actions>
         <template v-if="currentSalaryRecord?.status === 'PENDING'">
-          <button v-if="canAdjust" class="btn btn-tinted-gray" @click="isEditing = !isEditing">
+          <button v-if="canAdjust" class="btn btn-tinted-gray" :disabled="!!busy || isLoading" @click="isEditing = !isEditing">
             {{ isEditing ? '取消' : '調整' }}
           </button>
-          <button v-if="canApprove" class="btn btn-primary" @click="handleApprove">
-            核准
+          <button v-if="canApprove" class="btn btn-primary" :disabled="!!busy" @click="handleApprove">
+            {{ busy === 'approve' ? '核准中…' : '核准' }}
           </button>
         </template>
         <template v-else-if="canPay && currentSalaryRecord?.status === 'APPROVED'">
-          <button class="btn btn-primary" @click="handlePaid">
-            標記已發放
+          <button class="btn btn-primary" :disabled="!!busy" @click="handlePaid">
+            {{ busy === 'pay' ? '處理中…' : '標記已發放' }}
           </button>
         </template>
       </template>
@@ -198,7 +208,7 @@ const handlePaid = async () => {
       action-to="/hr/payroll"
     />
 
-    <LoadingState v-else-if="isLoading" />
+    <LoadingState v-else-if="isLoading && !currentSalaryRecord" />
 
     <div v-else-if="currentSalaryRecord" class="slipwrap">
       <div class="stack">
@@ -285,8 +295,8 @@ const handlePaid = async () => {
         </section>
 
         <div v-if="isEditing" class="edit-actions">
-          <button class="btn btn-tinted-gray" @click="isEditing = false">取消</button>
-          <button class="btn btn-primary" @click="saveEdits">儲存變更</button>
+          <button class="btn btn-tinted-gray" :disabled="!!busy" @click="isEditing = false">取消</button>
+          <button class="btn btn-primary" :disabled="!!busy" @click="saveEdits">{{ busy === 'save' ? '儲存中…' : '儲存變更' }}</button>
         </div>
       </div>
 
@@ -311,7 +321,7 @@ const handlePaid = async () => {
             </li>
           </ol>
           <div v-if="canApprove" class="rcard-actions">
-            <button class="btn btn-primary" @click="handleApprove">核准</button>
+            <button class="btn btn-primary" :disabled="!!busy" @click="handleApprove">{{ busy === 'approve' ? '核准中…' : '核准' }}</button>
           </div>
         </section>
       </aside>

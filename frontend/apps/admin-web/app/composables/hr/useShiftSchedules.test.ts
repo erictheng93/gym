@@ -414,7 +414,7 @@ describe('useShiftSchedules', () => {
       expect(result).toHaveLength(1)
       expect(result[0]!.shift_schedule_id).toBe('shift-1')
       expect(mockFetchInstance.readItems).toHaveBeenCalledWith('employee_shifts', {
-        filter: { shift_schedule_id: 'shift-1', effective_date_lte: '2025-01-15' },
+        filter: { shift_schedule_id: 'shift-1' },
         limit: 1000
       })
     })
@@ -596,23 +596,27 @@ describe('useShiftSchedules', () => {
         effectiveDate: '2025-01-15'
       })
 
-      expect(results.map(r => r.id)).toEqual(['es-1', 'es-2', 'es-3'])
+      expect(results.assigned.map(r => r.id)).toEqual(['es-1', 'es-2', 'es-3'])
+      expect(results.failedIds).toEqual([])
       const posted = mockFetchInstance.apiFetch.mock.calls.map(call => call[1].body.employee_id)
       expect(posted).toEqual(['emp-1', 'emp-2', 'emp-3'])
     })
 
-    it('rejects when one assignment fails, so the page does not report success', async () => {
+    it('reports who failed and why, so a retry does not repeat the ones that went through', async () => {
       mockFetchInstance.apiFetch
         .mockResolvedValueOnce({ success: true, data: apiAssignment({ id: 'es-1' }) })
         .mockRejectedValueOnce(new Error('員工不存在'))
 
       const { batchAssignShift } = useShiftSchedules()
 
-      await expect(batchAssignShift({
+      const result = await batchAssignShift({
         employeeIds: ['emp-1', 'emp-2'],
         shiftScheduleId: 'shift-1',
         effectiveDate: '2025-01-15'
-      })).rejects.toThrow('員工不存在')
+      })
+      expect(result.assigned.map(r => r.id)).toEqual(['es-1'])
+      expect(result.failedIds).toEqual(['emp-2'])
+      expect(result.error).toEqual(new Error('員工不存在'))
     })
   })
 
@@ -698,14 +702,16 @@ describe('useShiftSchedules', () => {
     })
 
     it('filters active assignments by the local date, not the UTC date', async () => {
-      mockFetchInstance.readItems.mockResolvedValue({ data: [], total: 0 })
-      await useShiftSchedules().fetchShiftEmployees('shift-1')
-      expect(mockFetchInstance.readItems).toHaveBeenCalledWith(
-        'employee_shifts',
-        expect.objectContaining({
-          filter: expect.objectContaining({ effective_date_lte: '2026-01-15' })
-        })
-      )
+      mockFetchInstance.readItems.mockResolvedValue({
+        data: [
+          { id: 'ended', effective_date: '2026-01-01', end_date: '2026-01-14' },
+          { id: 'last-day', effective_date: '2026-01-01', end_date: '2026-01-15' },
+          { id: 'upcoming', effective_date: '2026-02-01', end_date: null }
+        ],
+        total: 3
+      })
+      const rows = await useShiftSchedules().fetchShiftEmployees('shift-1')
+      expect(rows.map(row => row.id)).toEqual(['last-day', 'upcoming'])
     })
   })
 })

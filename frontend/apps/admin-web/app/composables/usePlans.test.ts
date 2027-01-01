@@ -58,6 +58,16 @@ describe('usePlans', () => {
   })
 
   describe('fetchPlans', () => {
+    it('keeps the rows when a reload of the same filters fails, not for other filters', async () => {
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ data: [timePlan] }).mockRejectedValue(new Error('down'))
+      const list = usePlans()
+      await list.fetchPlans({}, true)
+      await list.fetchPlans({}, true)
+      expect(list.plans.value).toHaveLength(1)
+      await list.fetchPlans({ branchId: 'other' }, true)
+      expect(list.plans.value).toEqual([])
+    })
+
     it('protects the cached selection from an outstanding unfiltered response', async () => {
       mockFetchInstance.apiFetch
         .mockResolvedValueOnce({ data: [timePlan] })

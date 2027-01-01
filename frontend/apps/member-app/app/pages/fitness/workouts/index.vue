@@ -16,7 +16,8 @@ const { workouts, totalWorkouts, isLoading, fetchWorkouts, fetchStats, stats, ha
 const selectedPeriod = ref<'week' | 'month'>('week')
 
 const { lastSyncAt } = useOfflineSync()
-watch(lastSyncAt, () => fetchWorkouts({ limit: 20 }))
+// shortcut: the API returns at most 100 rows, so pages after that are dropped on sync; reload page by page if members need more
+watch(lastSyncAt, () => fetchWorkouts({ limit: Math.min(100, Math.max(20, Math.ceil(workouts.value.length / 20) * 20)) }))
 
 // Load workouts on mount
 onMounted(async () => {
@@ -60,7 +61,7 @@ const navigateToNew = () => {
       <p class="lede">訓練日誌<template v-if="totalWorkouts"> · 共 {{ totalWorkouts }} 筆</template></p>
     </header>
 
-    <div v-if="isLoading" class="loading-state">
+    <div v-if="isLoading && workouts.length === 0" class="loading-state">
       <div class="spin loading-spinner" />
       <p>載入中...</p>
     </div>
@@ -107,7 +108,7 @@ const navigateToNew = () => {
           <h2>歷史紀錄</h2>
           <span class="caption">共 {{ totalWorkouts }} 筆</span>
         </div>
-        <div class="workouts-list">
+        <div class="workouts-list" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
           <WorkoutCard
             v-for="workout in workouts"
             :key="workout.id"

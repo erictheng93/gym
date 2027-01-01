@@ -33,7 +33,7 @@ onMounted(fetchMaterials)
       <NuxtLink to="/classes/materials/new" class="btn btn-primary">新增教材</NuxtLink>
     </div>
 
-    <div v-else class="grid">
+    <div v-else class="grid" :class="{ 'is-refreshing': isLoading }" :aria-busy="isLoading">
       <NuxtLink v-for="m in materials" :key="m.id" :to="`/classes/materials/${m.id}`" class="card card-pad tile">
         <div class="tile__top">
           <AppBadge :label="MATERIAL_TYPE_LABELS[m.type] ?? m.type" variant="accent" />

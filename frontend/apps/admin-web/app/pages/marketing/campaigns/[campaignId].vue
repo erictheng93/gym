@@ -31,7 +31,7 @@ const shortDay = (iso: string) => iso.slice(5, 10).replace('-', '/')
  * 行銷活動詳情頁面
  */
 import { toLocalDateString, formatCurrency, formatNumber } from '@gym-nexus/shared/utils'
-import type { CampaignRoi } from '~/composables/useCampaigns'
+import type { ApiCampaign, CampaignRoi } from '~/composables/useCampaigns'
 
 definePageMeta({
   middleware: 'auth'
@@ -44,7 +44,7 @@ const { confirm } = useConfirm()
 const campaignId = computed(() => route.params.campaignId as string)
 
 const {
-  currentCampaign,
+  currentCampaign: storedCampaign,
   isLoading,
   fetchCampaign,
   updateCampaign,
@@ -55,6 +55,17 @@ const {
   getStatusVariant,
   getTypeLabel
 } = useCampaigns()
+
+// The state outlives the page: never show the campaign of the previous visit
+const currentCampaign = computed(() => storedCampaign.value?.id === campaignId.value ? storedCampaign.value : null)
+
+const isToggling = ref(false)
+const isDeleting = ref(false)
+
+// PATCH returns the row without branch / createdBy: merge only what the write changed
+const applyResult = (id: string, fields: Partial<ApiCampaign>) => {
+  if (storedCampaign.value?.id === id) Object.assign(storedCampaign.value, fields)
+}
 
 const isEditing = ref(false)
 const isSaving = ref(false)
@@ -68,7 +79,8 @@ const editForm = ref({
 // Contract §2; stays null (section hidden) until the backend answers
 const results = ref<CampaignRoi | null>(null)
 const loadResults = async () => {
-  results.value = await getCampaignResults(campaignId.value)
+  const next = await getCampaignResults(campaignId.value)
+  if (next) results.value = next
 }
 const fmtMoney = (n: number | null | undefined) => (n == null ? '—' : formatCurrency(n))
 const fmtPercent = (n: number | null | undefined) => (n == null ? '—' : `${Math.round(n * 100)}%`)
@@ -95,6 +107,11 @@ const resetEditForm = () => {
   }
 }
 
+const startEdit = () => {
+  resetEditForm()
+  isEditing.value = true
+}
+
 const cancelEdit = () => {
   isEditing.value = false
   resetEditForm()
@@ -103,7 +120,7 @@ const cancelEdit = () => {
 // Load data
 onMounted(async () => {
   await Promise.all([
-    fetchCampaign(campaignId.value).then(() => resetEditForm()),
+    fetchCampaign(campaignId.value).then(() => { if (!isEditing.value) resetEditForm() }),
     loadResults()
   ])
 })
@@ -114,19 +131,18 @@ const saveEdits = async () => {
   isSaving.value = true
   try {
     // updateCampaign shows the backend's error itself and returns null on failure
-    const result = await updateCampaign(campaignId.value, {
+    const id = campaignId.value
+    const result = await updateCampaign(id, {
       name: editForm.value.name,
       description: editForm.value.description,
-      budget: editForm.value.budget === null || editForm.value.budget === '' ? undefined : Number(editForm.value.budget),
-      actualCost: editForm.value.actualCost === null || editForm.value.actualCost === '' ? undefined : Number(editForm.value.actualCost)
+      budget: editForm.value.budget === null || editForm.value.budget === '' ? '' : Number(editForm.value.budget),
+      actualCost: editForm.value.actualCost === null || editForm.value.actualCost === '' ? '' : Number(editForm.value.actualCost)
     })
     if (!result) return
     toast.success('活動更新成功')
+    applyResult(id, { name: result.name, description: result.description, budget: result.budget, actualCost: result.actualCost })
     isEditing.value = false
-    await Promise.all([
-      fetchCampaign(campaignId.value).then(() => resetEditForm()),
-      loadResults()
-    ])
+    void loadResults()
   } finally {
     isSaving.value = false
   }
@@ -135,7 +151,7 @@ const saveEdits = async () => {
 // Enable / disable (PATCH isActive)
 const handleToggleActive = async () => {
   const campaign = currentCampaign.value
-  if (!campaign) return
+  if (!campaign || isToggling.value) return
   const enable = campaign.isActive === false
   const actionText = enable ? '啟用' : '停用'
 
@@ -145,12 +161,17 @@ const handleToggleActive = async () => {
     confirmText: `確定${actionText}`,
     confirmVariant: enable ? 'primary' : 'danger'
   })
-  if (!confirmed) return
+  if (!confirmed || isToggling.value) return
 
-  const result = await updateCampaign(campaignId.value, { isActive: enable })
-  if (!result) return
-  toast.success(`活動已${actionText}`)
-  await fetchCampaign(campaignId.value)
+  isToggling.value = true
+  try {
+    const result = await updateCampaign(campaign.id, { isActive: enable })
+    if (!result) return
+    applyResult(campaign.id, { isActive: result.isActive })
+    toast.success(`活動已${actionText}`)
+  } finally {
+    isToggling.value = false
+  }
 }
 
 // Permanent delete (admin only)
@@ -162,12 +183,17 @@ const handleDelete = async () => {
     confirmVariant: 'danger'
   })
 
-  if (!confirmed) return
+  if (!confirmed || isDeleting.value) return
 
-  const deleted = await deleteCampaign(campaignId.value)
-  if (!deleted) return
-  toast.success('活動已刪除')
-  await navigateTo('/marketing/campaigns')
+  isDeleting.value = true
+  try {
+    const deleted = await deleteCampaign(campaignId.value)
+    if (!deleted) return
+    toast.success('活動已刪除')
+    await navigateTo('/marketing/campaigns')
+  } finally {
+    isDeleting.value = false
+  }
 }
 </script>
 
@@ -190,28 +216,31 @@ const handleDelete = async () => {
         <button
           v-if="!isEditing && currentCampaign"
           class="btn btn-secondary"
-          @click="isEditing = true"
+          :disabled="isToggling || isDeleting"
+          @click="startEdit"
         >
           編輯
         </button>
         <button
           v-if="!isEditing && currentCampaign"
           class="btn btn-tinted-gray"
+          :disabled="isToggling || isDeleting"
           @click="handleToggleActive"
         >
-          {{ currentCampaign.isActive === false ? '啟用' : '停用' }}
+          {{ isToggling ? '處理中...' : currentCampaign.isActive === false ? '啟用' : '停用' }}
         </button>
         <button
           v-if="!isEditing && currentCampaign"
           class="btn btn-danger"
+          :disabled="isToggling || isDeleting"
           @click="handleDelete"
         >
-          刪除
+          {{ isDeleting ? '刪除中...' : '刪除' }}
         </button>
       </template>
     </PageHeader>
 
-    <LoadingState v-if="isLoading" />
+    <LoadingState v-if="isLoading && !currentCampaign" />
 
     <div v-else-if="currentCampaign" class="bento">
       <section class="card--ink ink span-6">

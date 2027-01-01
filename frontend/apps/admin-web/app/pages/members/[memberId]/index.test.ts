@@ -128,4 +128,24 @@ describe('members/[memberId]/index.vue', () => {
     expect(membersApi.unassignCoach).toHaveBeenCalledWith(MEMBER_ID, 'as-1')
     expect(membersApi.fetchMemberCoaches).toHaveBeenCalledTimes(2)
   })
+  it('removes the coach before the server answers, and puts it back if the server refuses', async () => {
+    let answer!: (done: boolean) => void
+    membersApi.unassignCoach.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    const card = (await mountPage()).find('[data-test="member-coaches"]')
+    await card.find('button[aria-label="解除指派 林教練"]').trigger('click')
+    expect(card.text()).toContain('尚未指派教練')
+    answer(false)
+    await flushPromises()
+    expect(card.findAll('.coach-list__name').map(n => n.text())).toEqual(['林教練'])
+  })
+
+  it('keeps the coaches when the reload after an assignment fails', async () => {
+    const card = (await mountPage()).find('[data-test="member-coaches"]')
+    membersApi.fetchMemberCoaches.mockResolvedValueOnce(null)
+    await card.findAll('select')[0]!.setValue(COACH_B)
+    await card.find('form').trigger('submit')
+    await flushPromises()
+    expect(card.text()).toContain('林教練')
+    expect(card.text()).not.toContain('尚未指派教練')
+  })
 })

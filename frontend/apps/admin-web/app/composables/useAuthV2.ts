@@ -50,6 +50,7 @@ export const useAuthV2 = () => {
   const currentEmployee = useState<CurrentEmployee | null>('auth_employee', () => null)
   const isAuthenticated = computed(() => !!user.value)
   const isLoading = useState('auth_loading', () => false)
+  const isLoggingOut = useState('auth_logging_out', () => false)
 
   // Helper for API requests
   const apiRequest = async <T>(
@@ -151,13 +152,19 @@ export const useAuthV2 = () => {
   }
 
   const logout = async () => {
+    if (isLoggingOut.value) return
+    isLoggingOut.value = true
     try {
       await apiRequest('/api/auth/logout', { method: 'POST' })
-    } catch {
-      // Ignore logout errors
-    } finally {
-      await expireSession()
+    } catch (error) {
+      // The cookie is still valid: showing the login page would let the next person at this computer straight back in
+      if ((error as { status?: number }).status !== 401) {
+        isLoggingOut.value = false
+        toast.error('登出失敗，您仍在登入狀態，請確認網路後再試')
+        return
+      }
     }
+    await expireSession()
   }
 
   interface MeData {
@@ -293,6 +300,7 @@ export const useAuthV2 = () => {
     isLoading,
     login,
     logout,
+    isLoggingOut,
     expireSession,
     fetchUser,
     fetchCurrentEmployee,

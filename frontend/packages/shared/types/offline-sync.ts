@@ -9,6 +9,8 @@ export interface QueuedRequest {
   maxRetries: number
   type: string
   optimisticId?: string
+  /** Account that queued it: kept through a session expiry and only ever sent as this account */
+  owner?: string | null
   description?: string
 }
 
@@ -31,4 +33,6 @@ export interface OfflineSyncConfig {
   stateKeyPrefix: string
   getFetch?: () => ReturnType<typeof import('../utils/sessionFetch').createSessionFetch>
   getAuthHeaders: () => Record<string, string>
+  /** Id of the signed-in account, null when signed out */
+  getOwner: () => string | null
 }

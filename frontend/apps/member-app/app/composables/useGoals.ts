@@ -69,6 +69,10 @@ export const useGoals = () => {
   const goals = useState<Goal[]>('member_goals', () => [])
   const isLoading = useState('goals_loading', () => false)
   const isOfflineData = useState('goals_is_offline', () => false)
+  // Status changes not yet confirmed: a read must show them, not the old status
+  const pendingStatus = useState<Record<string, GoalStatus>>('member_goal_pending_status', () => ({}))
+  const withPending = (goal: Goal): Goal =>
+    pendingStatus.value[goal.id] ? { ...goal, status: pendingStatus.value[goal.id]! } : goal
 
   /**
    * Fetch member's goals with optional filters (with request deduplication)
@@ -94,7 +98,7 @@ export const useGoals = () => {
           const cached = await getCache<Goal[]>(cacheKey)
           if (cached) {
             if (seq === fetchGoalsSeq) {
-              goals.value = cached
+              goals.value = cached.map(withPending)
               isOfflineData.value = true
             }
             return cached
@@ -114,7 +118,7 @@ export const useGoals = () => {
         const list = response.success ? unwrapGoals(response.data) : []
         if (response.success) {
           if (seq === fetchGoalsSeq) {
-            goals.value = list
+            goals.value = list.map(withPending)
           }
           await setCache(cacheKey, list, CACHE_TTL)
         }
@@ -125,7 +129,7 @@ export const useGoals = () => {
         const cached = await getCache<Goal[]>(cacheKey)
         if (cached) {
           if (seq === fetchGoalsSeq) {
-            goals.value = cached
+            goals.value = cached.map(withPending)
             isOfflineData.value = true
           }
           return cached
@@ -149,7 +153,8 @@ export const useGoals = () => {
           headers: getAuthHeader(),
         })
 
-        return response.success ? unwrapGoal(response.data) ?? null : null
+        const goal = response.success ? unwrapGoal(response.data) : undefined
+        return goal ? withPending(goal) : null
       } catch {
         return null
       }
@@ -214,6 +219,21 @@ export const useGoals = () => {
       return { success: false, message: '請先登入' }
     }
 
+    const { status } = data
+    const previous = goals.value.find(g => g.id === id)?.status
+    // Replace only this row: the object can be shared with the cache
+    const setStatus = (from: GoalStatus | undefined, to: GoalStatus) => {
+      const i = goals.value.findIndex(g => g.id === id && g.status === from)
+      if (i !== -1) goals.value[i] = { ...goals.value[i]!, status: to }
+    }
+    if (status && previous) {
+      pendingStatus.value[id] = status
+      setStatus(previous, status)
+    }
+    const restore = () => {
+      if (status && previous) setStatus(status, previous)
+    }
+
     try {
       const response = await sessionFetch<GoalResult>(`${apiUrl}/api/member/goals/${id}`, {
         method: 'PUT',
@@ -234,13 +254,17 @@ export const useGoals = () => {
           goals.value[index] = goal
         }
       }
+      if (!response.success) restore()
 
       return { ...response, data: goal }
     } catch (error: unknown) {
+      restore()
       return {
         success: false,
         message: extractErrorMessage(error, '更新目標失敗'),
       }
+    } finally {
+      if (status) delete pendingStatus.value[id]
     }
   }
 

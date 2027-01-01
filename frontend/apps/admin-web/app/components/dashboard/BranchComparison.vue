@@ -13,6 +13,10 @@ interface Props {
   loading?: boolean
   /** admin / super_admin 才可設定本月營收目標 */
   canEditTargets?: boolean
+  /** branches whose target write is in flight */
+  savingTargets?: ReadonlyMap<string, unknown>
+  /** the last target the server rejected */
+  failedTarget?: { branchId: string; amount: number } | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -37,6 +41,13 @@ const startEdit = (branchId: string, current: number) => {
 const cancelEdit = () => {
   editingBranchId.value = null
 }
+
+watch(() => props.failedTarget, (failed) => {
+  // Do not take over an editor the user opened meanwhile
+  if (!failed || editingBranchId.value) return
+  editingBranchId.value = failed.branchId
+  editingAmount.value = String(failed.amount)
+})
 
 const submitEdit = (branchId: string) => {
   const amount = Number(editingAmount.value)
@@ -76,7 +87,7 @@ const branchData = computed(() => {
     const mtdRevenue = parseFloat(branch.revenue as any) || 0
     const targetAmount = target?.target_amount || 0
     // 達成率 = 本月已完成營收 / 本月目標 (由後端計算，不受所選期間影響)
-    const achievement = target?.achievement_percent ?? 0
+    const achievement = target && target.achievement_percent === undefined ? null : target?.achievement_percent ?? 0
 
     return {
       branch_id: branch.branch_id,
@@ -88,7 +99,7 @@ const branchData = computed(() => {
       checkins: checkins?.today_checkins || 0,
       target: targetAmount,
       actual: target?.actual_amount ?? 0,
-      achievement: achievement.toFixed(1)
+      achievement: achievement === null ? null : achievement.toFixed(1)
     }
   }).sort((a, b) => b.revenue - a.revenue)
 })
@@ -197,6 +208,7 @@ const getAchievementClass = (achievement: string) => {
                   v-if="canEditTargets"
                   type="button"
                   class="btn btn-small btn-tinted-gray target-btn"
+                  :disabled="savingTargets?.has(branch.branch_id)"
                   @click="startEdit(branch.branch_id, branch.target)"
                 >
                   {{ branch.target > 0 ? '修改' : '設定' }}
@@ -204,7 +216,7 @@ const getAchievementClass = (achievement: string) => {
               </template>
             </td>
             <td class="col-num">
-              <span v-if="branch.target <= 0" class="target-empty">—</span>
+              <span v-if="branch.target <= 0 || branch.achievement === null" class="target-empty">—</span>
               <div v-else class="achievement-cell">
                 <div class="progress achievement-bar">
                   <span

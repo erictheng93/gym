@@ -14,6 +14,7 @@ it('keeps the homepage available when invites fail, then refreshes invites in th
     { groupId, coachName: '陳教練', sessionDate: '2099-01-01', startTime: '09:00:00' },
   ] }).mockResolvedValueOnce({ data: [] })
   vi.stubGlobal('definePageMeta', vi.fn())
+  vi.stubGlobal('useOfflineSync', () => ({ getPendingRequests: async () => [] }))
   vi.stubGlobal('useMemberAuth', () => ({ member: ref({ id: 'm', full_name: '小明' }), getAuthHeader: () => ({}) }))
   vi.stubGlobal('useMemberContracts', () => ({ contracts: ref([]), fetchContracts: async () => true }))
   vi.stubGlobal('useCheckInQr', () => ({ token: ref(''), expiresAt: ref(null), status: ref(''), start: vi.fn(), stop: vi.fn() }))

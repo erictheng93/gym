@@ -58,6 +58,7 @@ import { todayTaipei } from '~/utils/resign-date'
  */
 import { MESSAGES } from '~/constants'
 import { apiErrorMessage } from '~/utils/api-error'
+import { ApiError } from '~/composables/core/useFetch'
 import { useLeaveRequests } from '~/composables/hr'
 import AnnualLeaveQuota from '~/components/hr/AnnualLeaveQuota.vue'
 import type { LeaveRequest, LeaveApprovalLog } from '~/types/schema'
@@ -71,6 +72,7 @@ const {
   leaveRequests,
   leaveBalances,
   pendingApprovals,
+  isPendingApprovalsFailed,
   earlyReturnLeaves,
   isLeavesLoading,
   leavesTotalCount,
@@ -109,7 +111,10 @@ const selectedLeaveHistory = ref<LeaveApprovalLog[]>([])
 const selectedLeaveId = ref('')
 const reviewData = ref<{ leaveId: string; action: 'APPROVE' | 'REJECT'; employeeName: string } | null>(null)
 const reviewNotes = ref('')
-const isReviewing = ref(false)
+// Rows with a write in flight, and notes kept from a refused review
+const reviewingIds = ref(new Set<string>())
+const cancellingIds = ref(new Set<string>())
+const draftNotes: Record<string, string> = {}
 
 onMounted(async () => {
   await checkAuth()
@@ -255,7 +260,7 @@ const handleApply = async () => {
     useToast().success(MESSAGES.SUCCESS.LEAVE_CREATED)
     showApplyModal.value = false
     activeTab.value = 'my-leaves'
-    await loadData()
+    void loadData()
   } catch (error) {
     console.error('Apply leave failed:', error)
     useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.LEAVE_CREATE_FAILED))
@@ -277,16 +282,21 @@ const handleCancel = async (leaveId: string) => {
     type: 'warning'
   })
 
-  if (!confirmed) return
+  if (!confirmed || cancellingIds.value.has(leaveId)) return
 
+  cancellingIds.value.add(leaveId)
   try {
-    await cancelLeave(leaveId, currentEmployee.value.id)
+    const updated = await cancelLeave(leaveId, currentEmployee.value.id)
+    const row = leaveRequests.value.find(r => r.id === leaveId)
+    if (row) row.leave_status = updated?.leave_status ?? 'CANCELLED'
     useToast().success(MESSAGES.SUCCESS.LEAVE_CANCELLED)
-    await loadData()
+    void loadData()
   } catch (error: unknown) {
     console.error('Cancel leave failed:', error)
     const errorMessage = error instanceof Error ? error.message : MESSAGES.ERRORS.LEAVE_CANCEL_FAILED
     useToast().error(errorMessage)
+  } finally {
+    cancellingIds.value.delete(leaveId)
   }
 }
 
@@ -297,35 +307,37 @@ const openReviewModal = (leave: LeaveRequest, action: 'APPROVE' | 'REJECT') => {
     action,
     employeeName: (leave.employee as { full_name: string })?.full_name || '員工'
   }
-  reviewNotes.value = ''
+  reviewNotes.value = draftNotes[leave.id] ?? ''
   showReviewModal.value = true
 }
 
 // 提交審核
 const submitReview = async () => {
-  if (!currentEmployee.value?.id || !reviewData.value || isReviewing.value) return
+  if (!currentEmployee.value?.id || !reviewData.value) return
+  const { leaveId: id, action } = reviewData.value
+  if (reviewingIds.value.has(id)) return
+  const notes = reviewNotes.value
 
-  isReviewing.value = true
+  // The manager can go on to the next row while the server answers
+  reviewingIds.value.add(id)
+  draftNotes[id] = notes
+  showReviewModal.value = false
+  reviewData.value = null
+  reviewNotes.value = ''
+
   try {
-    await reviewLeave(
-      reviewData.value.leaveId,
-      currentEmployee.value.id,
-      reviewData.value.action,
-      reviewNotes.value || undefined
-    )
-    const successMessage = reviewData.value.action === 'APPROVE'
-      ? MESSAGES.SUCCESS.LEAVE_APPROVED
-      : MESSAGES.SUCCESS.LEAVE_REJECTED
-    useToast().success(successMessage)
-    showReviewModal.value = false
-    reviewData.value = null
-    reviewNotes.value = ''
-    await loadData()
+    await reviewLeave(id, currentEmployee.value.id, action, notes || undefined)
+    delete draftNotes[id]
+    pendingApprovals.value = pendingApprovals.value.filter(row => row.id !== id)
+    useToast().success(action === 'APPROVE' ? MESSAGES.SUCCESS.LEAVE_APPROVED : MESSAGES.SUCCESS.LEAVE_REJECTED)
+    void loadData()
   } catch (error) {
     console.error('Review failed:', error)
     useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.LEAVE_REVIEW_FAILED))
+    // Refused: someone else may have reviewed it already, so show the current list
+    if (error instanceof ApiError) void loadData()
   } finally {
-    isReviewing.value = false
+    reviewingIds.value.delete(id)
   }
 }
 
@@ -363,7 +375,7 @@ const submitEarlyReturn = async () => {
     await endLeaveEarly(earlyLeave.value.id, returnDate.value, earlyNotes.value.trim() || undefined)
     useToast().success(MESSAGES.SUCCESS.LEAVE_ENDED_EARLY)
     earlyLeave.value = null
-    await loadData()
+    void loadData()
   } catch (error) {
     console.error('End leave early failed:', error)
     useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.LEAVE_END_EARLY_FAILED))
@@ -485,7 +497,7 @@ const getActionLabel = (action: string) => {
 
       <!-- My Leaves Tab -->
       <div v-if="activeTab === 'my-leaves'">
-        <LoadingState v-if="isLeavesLoading" />
+        <LoadingState v-if="isLeavesLoading && leaveRequests.length === 0" />
 
         <EmptyState
           v-else-if="leaveRequests.length === 0"
@@ -495,7 +507,7 @@ const getActionLabel = (action: string) => {
           @action="showApplyModal = true"
         />
 
-        <div v-else class="queue">
+        <div v-else class="queue" :class="{ 'is-refreshing': isLeavesLoading }" :aria-busy="isLeavesLoading">
           <div
             v-for="(leave, index) in leaveRequests"
             :key="leave.id"
@@ -551,8 +563,9 @@ const getActionLabel = (action: string) => {
               <button
                 v-if="leave.leave_status === 'PENDING' || (leave.leave_status === 'APPROVED' && !leaveStarted(leave.start_date))"
                 class="icon-btn icon-btn--danger"
-                title="取消申請"
-                aria-label="取消申請"
+                :title="cancellingIds.has(leave.id) ? '處理中…' : '取消申請'"
+                :aria-label="cancellingIds.has(leave.id) ? '處理中…' : '取消申請'"
+                :disabled="cancellingIds.has(leave.id)"
                 @click="handleCancel(leave.id)"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -576,7 +589,15 @@ const getActionLabel = (action: string) => {
       <!-- Approve Tab -->
       <div v-if="activeTab === 'approve'">
         <EmptyState
-          v-if="pendingApprovals.length === 0"
+          v-if="isPendingApprovalsFailed && pendingApprovals.length === 0"
+          title="無法載入待審核申請"
+          icon="alert-circle"
+          action-label="重試"
+          @action="loadData"
+        />
+
+        <EmptyState
+          v-else-if="pendingApprovals.length === 0"
           title="目前沒有待審核的申請"
           icon="check"
         />
@@ -613,19 +634,22 @@ const getActionLabel = (action: string) => {
               <p class="q-reason">{{ leave.reason }}</p>
 
               <div class="q-act">
-                <button v-if="leave.employee_id !== currentEmployee?.id" class="btn btn-reject" @click="openReviewModal(leave, 'REJECT')">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="18" x2="6" y1="6" y2="18" />
-                    <line x1="6" x2="18" y1="6" y2="18" />
-                  </svg>
-                  {{ PAGES.HR.LEAVES.REJECT }}
-                </button>
-                <button class="btn btn-approve" @click="openReviewModal(leave, 'APPROVE')">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                  {{ PAGES.HR.LEAVES.APPROVE }}
-                </button>
+                <button v-if="reviewingIds.has(leave.id)" class="btn btn-secondary" disabled>處理中…</button>
+                <template v-else>
+                  <button v-if="leave.employee_id !== currentEmployee?.id" class="btn btn-reject" @click="openReviewModal(leave, 'REJECT')">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                      <line x1="18" x2="6" y1="6" y2="18" />
+                      <line x1="6" x2="18" y1="6" y2="18" />
+                    </svg>
+                    {{ PAGES.HR.LEAVES.REJECT }}
+                  </button>
+                  <button class="btn btn-approve" @click="openReviewModal(leave, 'APPROVE')">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    {{ PAGES.HR.LEAVES.APPROVE }}
+                  </button>
+                </template>
               </div>
             </div>
           </div>
@@ -949,11 +973,9 @@ const getActionLabel = (action: string) => {
               <button class="btn btn-ghost" @click="showReviewModal = false">取消</button>
               <button
                 :class="['btn', reviewData.action === 'APPROVE' ? 'btn-approve' : 'btn-error']"
-                :disabled="isReviewing"
                 @click="submitReview"
               >
-                <span v-if="isReviewing" class="btn-spinner"></span>
-                <template v-else>確認{{ reviewData.action === 'APPROVE' ? '核准' : '駁回' }}</template>
+                確認{{ reviewData.action === 'APPROVE' ? '核准' : '駁回' }}
               </button>
             </div>
           </div>
@@ -1287,6 +1309,11 @@ const getActionLabel = (action: string) => {
 
 .btn-reject:hover {
   background: rgba(255, 59, 48, 0.16);
+}
+
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .icon-btn--danger:hover {

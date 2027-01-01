@@ -95,6 +95,8 @@ const listRequests = createLatestListRequest<string>()
 const inFlightSingleCampaignMap = new Map<string, Promise<ApiCampaign | null>>()
 // Bumped by every successful campaign write: a list read started before it must not write its result
 let campaignsGeneration = 0
+// Only the newest single-campaign read may write currentCampaign
+let currentRequest = 0
 
 /** Same day boundary the backend uses for activeOnly (UTC date) */
 const todayIso = () => toLocalDateString()
@@ -122,6 +124,7 @@ export const useCampaigns = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateCampaignReads = () => {
     campaignsGeneration++
+    currentRequest++
     listRequests.clear()
     inFlightSingleCampaignMap.clear()
     isLoading.value = false
@@ -202,11 +205,15 @@ export const useCampaigns = () => {
    * Fetch single campaign and store in state
    */
   const fetchCampaign = async (id: string): Promise<void> => {
+    const request = ++currentRequest
     isLoading.value = true
     try {
-      currentCampaign.value = await getCampaign(id, true)
+      const data = await getCampaign(id, true)
+      if (request !== currentRequest) return
+      // A failed reload keeps the same campaign, never another one
+      currentCampaign.value = data ?? (currentCampaign.value?.id === id ? currentCampaign.value : null)
     } finally {
-      isLoading.value = false
+      if (request === currentRequest) isLoading.value = false
     }
   }
 

@@ -176,6 +176,7 @@ export const useClasses = () => {
 
   const allClasses = useState<ApiClass[]>('classes_all', () => [])
   const isLoading = useState('classes_loading', () => false)
+  const loadedBranch = useState('classes_branch', () => '')
 
   async function fetchList<T>(path: string, params: Record<string, string | undefined>, message: string, onFailure?: () => void): Promise<T[]> {
     try {
@@ -195,8 +196,11 @@ export const useClasses = () => {
       const response = await apiFetch<ApiClass[]>('/classes', { params: { branchId } })
       if (seq !== latestClassesSeq) return
       allClasses.value = response.data ?? []
+      loadedBranch.value = branchId ?? ''
     } catch (error) {
       if (seq !== latestClassesSeq) return
+      // Rows of another branch must not pose as this one
+      if (loadedBranch.value !== (branchId ?? '')) allClasses.value = []
       handleError(error, { context: 'useClasses.fetchClasses', customMessage: '載入課程資料失敗' })
     } finally {
       if (seq === latestClassesSeq) isLoading.value = false
@@ -235,13 +239,13 @@ export const useClasses = () => {
   }
 
   /** Sessions of one class between two YYYY-MM-DD dates (backend default: today + 14 days) */
-  const fetchSessions = async (classId: string, startDate?: string, endDate?: string): Promise<ApiClassSession[]> => {
+  const fetchSessions = async (classId: string, startDate?: string, endDate?: string): Promise<ApiClassSession[] | null> => {
     try {
       const response = await apiFetch<ApiClassSession[]>(`/classes/${classId}/sessions`, { params: { startDate, endDate } })
       return response.data ?? []
     } catch (error) {
       handleError(error, { context: 'useClasses.fetchSessions', customMessage: '載入課程場次失敗' })
-      return []
+      return null
     }
   }
 

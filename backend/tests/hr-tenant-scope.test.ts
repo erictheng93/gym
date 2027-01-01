@@ -147,7 +147,9 @@ describe('HR routes are scoped to the caller tenant', () => {
           checkIn: new Date(`${PERIOD}-02T09:00:00+08:00`), checkOut: new Date(`${PERIOD}-02T17:00:00+08:00`) });
         expect((await send('/api/payroll/generate', 'POST', { period: PERIOD, employee_ids: [TEST_EMPLOYEE_ID] })).status).toBe(200);
         const [shift] = await db.insert(shiftSchedules).values({ name: 'Payroll regular', branchId: TEST_BRANCH_ID,
-          tenantId: TEST_TENANT_ID, isDefault: true, startTime: '09:00', endTime: '17:00', overtimeStartAfter: '17:00' })
+          tenantId: TEST_TENANT_ID, isDefault: true, startTime: '09:00', endTime: '17:00', overtimeStartAfter: '17:00',
+          // The 2nd of the month can be a weekend
+          applicableDays: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'] })
           .returning({ id: shiftSchedules.id });
         shiftId = shift.id;
         const [mine] = await db.select().from(salaryRecords).where(eq(salaryRecords.employeeId, TEST_EMPLOYEE_ID));

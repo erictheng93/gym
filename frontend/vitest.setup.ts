@@ -30,7 +30,8 @@ export const mockFetchInstance = {
   deleteItem: vi.fn().mockResolvedValue(true)
 }
 
-vi.mock('~/composables/core/useFetch', () => ({
+vi.mock('~/composables/core/useFetch', async () => ({
+  ApiError: (await import('./packages/shared/composables/useFetch')).ApiError,
   useFetch: () => mockFetchInstance
 }))
 

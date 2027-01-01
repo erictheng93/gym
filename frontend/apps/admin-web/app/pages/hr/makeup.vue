@@ -61,6 +61,7 @@ import { toLocalDateString } from '@gym-nexus/shared/utils'
  */
 import { MESSAGES } from '~/constants'
 import { apiErrorMessage } from '~/utils/api-error'
+import { ApiError } from '~/composables/core/useFetch'
 import { useMakeupRequests } from '~/composables/hr'
 import type { MakeupRequest, MakeupApprovalLog } from '~/types/schema'
 
@@ -72,6 +73,7 @@ const { currentEmployee, checkAuth } = useAuth()
 const {
   makeupRequests,
   pendingMakeupApprovals,
+  isPendingMakeupFailed,
   isMakeupLoading,
   makeupTotalCount,
   fetchMakeupRequests,
@@ -103,7 +105,10 @@ const showReviewModal = ref(false)
 const selectedHistory = ref<MakeupApprovalLog[]>([])
 const reviewData = ref<{ requestId: string; action: 'APPROVE' | 'REJECT'; employeeName: string; shift: string; nextDay: boolean } | null>(null)
 const reviewNotes = ref('')
-const isReviewing = ref(false)
+// Rows with a write in flight, and notes kept from a refused review
+const reviewingIds = ref(new Set<string>())
+const cancellingIds = ref(new Set<string>())
+const draftNotes: Record<string, string> = {}
 
 onMounted(async () => {
   await checkAuth()
@@ -248,7 +253,7 @@ const handleApply = async () => {
 
     showApplyModal.value = false
     useToast().success(MESSAGES.SUCCESS.MAKEUP_CREATED)
-    await loadData()
+    void loadData()
   } catch (error) {
     console.error('Apply makeup failed:', error)
     useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.MAKEUP_CREATE_FAILED))
@@ -268,16 +273,21 @@ const handleCancel = async (requestId: string) => {
     type: 'warning'
   })
 
-  if (!confirmed) return
+  if (!confirmed || cancellingIds.value.has(requestId)) return
 
+  cancellingIds.value.add(requestId)
   try {
-    await cancelMakeup(requestId, currentEmployee.value.id)
+    const updated = await cancelMakeup(requestId, currentEmployee.value.id)
+    const row = makeupRequests.value.find(r => r.id === requestId)
+    if (row) row.request_status = updated?.request_status ?? 'CANCELLED'
     useToast().success(MESSAGES.SUCCESS.MAKEUP_CANCELLED)
-    await loadData()
+    void loadData()
   } catch (error: unknown) {
     console.error('Cancel makeup failed:', error)
     const errorMessage = error instanceof Error ? error.message : MESSAGES.ERRORS.MAKEUP_CANCEL_FAILED
     useToast().error(errorMessage)
+  } finally {
+    cancellingIds.value.delete(requestId)
   }
 }
 
@@ -290,35 +300,37 @@ const openReviewModal = (request: MakeupRequest, action: 'APPROVE' | 'REJECT') =
     shift: shiftSummary(request),
     nextDay: !!request.next_day_check_out
   }
-  reviewNotes.value = ''
+  reviewNotes.value = draftNotes[request.id] ?? ''
   showReviewModal.value = true
 }
 
 // 提交審核
 const submitReview = async () => {
-  if (!currentEmployee.value?.id || !reviewData.value || isReviewing.value) return
+  if (!currentEmployee.value?.id || !reviewData.value) return
+  const { requestId: id, action } = reviewData.value
+  if (reviewingIds.value.has(id)) return
+  const notes = reviewNotes.value
 
-  isReviewing.value = true
+  // The manager can go on to the next row while the server answers
+  reviewingIds.value.add(id)
+  draftNotes[id] = notes
+  showReviewModal.value = false
+  reviewData.value = null
+  reviewNotes.value = ''
+
   try {
-    await reviewMakeup(
-      reviewData.value.requestId,
-      currentEmployee.value.id,
-      reviewData.value.action,
-      reviewNotes.value || undefined
-    )
-    const successMessage = reviewData.value.action === 'APPROVE'
-      ? MESSAGES.SUCCESS.MAKEUP_APPROVED
-      : MESSAGES.SUCCESS.MAKEUP_REJECTED
-    useToast().success(successMessage)
-    showReviewModal.value = false
-    reviewData.value = null
-    reviewNotes.value = ''
-    await loadData()
+    await reviewMakeup(id, currentEmployee.value.id, action, notes || undefined)
+    delete draftNotes[id]
+    pendingMakeupApprovals.value = pendingMakeupApprovals.value.filter(row => row.id !== id)
+    useToast().success(action === 'APPROVE' ? MESSAGES.SUCCESS.MAKEUP_APPROVED : MESSAGES.SUCCESS.MAKEUP_REJECTED)
+    void loadData()
   } catch (error) {
     console.error('Review failed:', error)
     useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.MAKEUP_REVIEW_FAILED))
+    // Refused: someone else may have reviewed it already, so show the current list
+    if (error instanceof ApiError) void loadData()
   } finally {
-    isReviewing.value = false
+    reviewingIds.value.delete(id)
   }
 }
 
@@ -397,7 +409,7 @@ const getActionLabel = (action: string) => {
       </div>
 
       <!-- Requests List -->
-      <LoadingState v-if="isMakeupLoading" />
+      <LoadingState v-if="isMakeupLoading && makeupRequests.length === 0" />
 
       <EmptyState
         v-else-if="makeupRequests.length === 0"
@@ -407,7 +419,7 @@ const getActionLabel = (action: string) => {
         @action="showApplyModal = true"
       />
 
-      <div v-else class="requests-list">
+      <div v-else class="requests-list" :class="{ 'is-refreshing': isMakeupLoading }" :aria-busy="isMakeupLoading">
         <div
           v-for="(request, index) in makeupRequests"
           :key="request.id"
@@ -471,7 +483,8 @@ const getActionLabel = (action: string) => {
             <button
               v-if="request.request_status === 'PENDING'"
               class="action-btn danger"
-              title="取消申請"
+              :title="cancellingIds.has(request.id) ? '處理中…' : '取消申請'"
+              :disabled="cancellingIds.has(request.id)"
               @click="handleCancel(request.id)"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -495,7 +508,15 @@ const getActionLabel = (action: string) => {
     <!-- Approve Tab -->
     <div v-if="activeTab === 'approve'" class="tab-content">
       <EmptyState
-        v-if="pendingMakeupApprovals.length === 0"
+        v-if="isPendingMakeupFailed && pendingMakeupApprovals.length === 0"
+        title="無法載入待審核申請"
+        icon="alert-circle"
+        action-label="重試"
+        @action="loadData"
+      />
+
+      <EmptyState
+        v-else-if="pendingMakeupApprovals.length === 0"
         title="目前沒有待審核的申請"
         icon="check"
       />
@@ -552,19 +573,22 @@ const getActionLabel = (action: string) => {
                 </td>
                 <td>
                   <div class="q-act">
-                    <button class="btn btn-reject" @click="openReviewModal(request, 'REJECT')">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                        <line x1="18" x2="6" y1="6" y2="18" />
-                        <line x1="6" x2="18" y1="6" y2="18" />
-                      </svg>
-                      {{ PAGES.HR.MAKEUP.REJECT }}
-                    </button>
-                    <button class="btn btn-approve" @click="openReviewModal(request, 'APPROVE')">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                      {{ PAGES.HR.MAKEUP.APPROVE }}
-                    </button>
+                    <button v-if="reviewingIds.has(request.id)" class="btn btn-secondary" disabled>處理中…</button>
+                    <template v-else>
+                      <button class="btn btn-reject" @click="openReviewModal(request, 'REJECT')">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                          <line x1="18" x2="6" y1="6" y2="18" />
+                          <line x1="6" x2="18" y1="6" y2="18" />
+                        </svg>
+                        {{ PAGES.HR.MAKEUP.REJECT }}
+                      </button>
+                      <button class="btn btn-approve" @click="openReviewModal(request, 'APPROVE')">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                        {{ PAGES.HR.MAKEUP.APPROVE }}
+                      </button>
+                    </template>
                   </div>
                 </td>
               </tr>
@@ -766,11 +790,9 @@ const getActionLabel = (action: string) => {
               <button class="btn btn-ghost" @click="showReviewModal = false">取消</button>
               <button
                 :class="['btn', reviewData.action === 'APPROVE' ? 'btn-approve' : 'btn-error']"
-                :disabled="isReviewing"
                 @click="submitReview"
               >
-                <span v-if="isReviewing" class="btn-spinner"></span>
-                <template v-else>確認{{ reviewData.action === 'APPROVE' ? '核准' : '駁回' }}</template>
+                確認{{ reviewData.action === 'APPROVE' ? '核准' : '駁回' }}
               </button>
             </div>
           </div>
@@ -978,6 +1000,11 @@ const getActionLabel = (action: string) => {
   align-items: center;
   justify-content: center;
   transition: all var(--duration-fast) var(--ease-out);
+}
+
+.action-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .action-btn:hover {

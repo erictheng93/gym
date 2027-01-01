@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { shallowMount, flushPromises } from '@vue/test-utils'
 import Page from './leaves.vue'
+import { ApiError } from '~/composables/core/useFetch'
 
 vi.stubGlobal('definePageMeta', vi.fn())
 
@@ -58,5 +59,50 @@ describe('hr/leaves.vue early return', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('hr/leaves.vue approval', () => {
+  it('lets the next row be reviewed while the first is in flight, and drops a row only once confirmed', async () => {
+    vi.stubGlobal('useToast', () => ({ success: vi.fn(), error: vi.fn() }))
+    const vm = shallowMount(Page).vm as any
+    await flushPromises()
+    const rows = [{ id: 'l1', employee_id: 'emp-2' }, { id: 'l2', employee_id: 'emp-3' }]
+    vm.pendingApprovals = rows
+    let approve!: (value: unknown) => void
+    vm.reviewLeave.mockReturnValueOnce(new Promise(resolve => { approve = resolve })).mockRejectedValueOnce(new Error('已處理'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    vm.openReviewModal(rows[0], 'APPROVE')
+    const first = vm.submitReview()
+    expect(vm.showReviewModal).toBe(false)
+    expect(vm.reviewingIds.has('l1')).toBe(true)
+    expect(vm.pendingApprovals).toHaveLength(2)
+
+    vm.openReviewModal(rows[1], 'REJECT')
+    vm.reviewNotes = '人手不足'
+    await vm.submitReview()
+    expect(vm.reviewingIds.has('l2')).toBe(false)
+    vm.openReviewModal(rows[1], 'REJECT')
+    expect(vm.reviewNotes).toBe('人手不足')
+
+    approve({})
+    await first
+    expect(vm.pendingApprovals.map((row: { id: string }) => row.id)).toEqual(['l2'])
+  })
+  it('reloads the list when the server refuses, but not when the network fails', async () => {
+    vi.stubGlobal('useToast', () => ({ success: vi.fn(), error: vi.fn() }))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const vm = shallowMount(Page).vm as any
+    await flushPromises()
+    fetchList.mockClear()
+    vm.reviewLeave.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(new ApiError('已處理', 409))
+
+    vm.openReviewModal({ id: 'l1' }, 'APPROVE')
+    await vm.submitReview()
+    expect(fetchList).not.toHaveBeenCalled()
+    vm.openReviewModal({ id: 'l1' }, 'APPROVE')
+    await vm.submitReview()
+    expect(fetchList).toHaveBeenCalledTimes(1)
   })
 })

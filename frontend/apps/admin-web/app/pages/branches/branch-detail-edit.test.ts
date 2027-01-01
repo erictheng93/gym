@@ -104,6 +104,17 @@ describe('branches/[branchId].vue', () => {
     expect(wrapper.text()).toContain(PAGES.BRANCHES.ACTIVATE_BRANCH)
   })
 
+  it('shows the archive as pending and sends it once', async () => {
+    mockUpdateBranch.mockReturnValue(new Promise(() => {}))
+    const wrapper = await mountPage(BranchDetail)
+    await clickArchive(wrapper)
+    const confirm = wrapper.get<HTMLButtonElement>('[data-testid="archive-confirm"]')
+    expect(confirm.element.disabled).toBe(true)
+    expect(confirm.text()).toBe('處理中…')
+    await confirm.trigger('click')
+    expect(mockUpdateBranch).toHaveBeenCalledTimes(1)
+  })
+
   it('does not toast success or flip the status when the archive request fails (updateBranch resolves null)', async () => {
     mockUpdateBranch.mockResolvedValue(null)
     const wrapper = await mountPage(BranchDetail)

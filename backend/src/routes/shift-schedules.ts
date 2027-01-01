@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, shiftSchedules, employeeShifts, employees, branches } from '../db/index.js';
-import { eq, and, desc, asc, sql, lte, or, inArray } from 'drizzle-orm';
+import { eq, and, desc, asc, sql, gte, lte, or, inArray, isNull } from 'drizzle-orm';
 import { authMiddleware, requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
@@ -491,18 +491,36 @@ employeeShiftsRoutes.post('/', requireRole(...MANAGER_ROLES), zValidator('json',
   }
 
   try {
-    const [record] = await db.transaction(async tx => tx
-      .insert(employeeShifts)
-      .values({
-        employeeId: data.employee_id,
-        shiftScheduleId: data.shift_schedule_id,
-        effectiveDate: data.effective_date,
-        endDate: data.end_date || null,
-        tenantId,
-      })
-      .returning(EMPLOYEE_SHIFT_RETURNING));
+    const record = await db.transaction(async tx => {
+      // Serialises assignments of one employee, so a double tap cannot pass the check twice
+      await tx.select({ id: employees.id }).from(employees).where(eq(employees.id, data.employee_id)).for('update');
+      const [overlap] = await tx.select({ id: employeeShifts.id }).from(employeeShifts).where(and(
+        eq(employeeShifts.employeeId, data.employee_id),
+        eq(employeeShifts.shiftScheduleId, data.shift_schedule_id),
+        // A removed assignment can end before it starts: it covers no day
+        or(isNull(employeeShifts.endDate), and(
+          gte(employeeShifts.endDate, data.effective_date),
+          gte(employeeShifts.endDate, employeeShifts.effectiveDate),
+        )),
+        data.end_date ? lte(employeeShifts.effectiveDate, data.end_date) : undefined,
+      )).limit(1);
+      if (overlap) return null;
+      const [created] = await tx
+        .insert(employeeShifts)
+        .values({
+          employeeId: data.employee_id,
+          shiftScheduleId: data.shift_schedule_id,
+          effectiveDate: data.effective_date,
+          endDate: data.end_date || null,
+          tenantId,
+        })
+        .returning(EMPLOYEE_SHIFT_RETURNING);
+      return created!;
+    });
 
-    return c.json({ success: true, data: formatEmployeeShift(record!) }, 201);
+    if (!record) return c.json({ success: false, error: '此員工在這段期間已指派此班表' }, 409);
+
+    return c.json({ success: true, data: formatEmployeeShift(record) }, 201);
   } catch (error) {
     console.error('[Create Employee Shift Error]', error instanceof Error ? error.name : 'UnknownError');
     return c.json({ success: false, error: '建立班表指派失敗' }, 500);

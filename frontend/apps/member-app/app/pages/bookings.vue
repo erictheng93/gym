@@ -69,7 +69,8 @@ const eligibleContracts = computed(() => {
 const showSessionModal = ref(false)
 const showCancelConfirm = ref(false)
 const bookingToCancel = ref<Booking | null>(null)
-const isProcessing = ref(false)
+// Ids of the sessions being booked and the bookings being cancelled
+const pending = reactive(new Set<string>())
 const error = ref('')
 const successMessage = ref('')
 let endTimer: ReturnType<typeof setTimeout> | undefined
@@ -169,16 +170,18 @@ const handleSelectSession = async (session: ClassSession) => {
 
 // Book a session
 const handleBook = async () => {
-  if (isProcessing.value || !selectedSession.value) return
+  const id = selectedSession.value?.id
+  if (!id || pending.has(id)) return
 
-  isProcessing.value = true
+  pending.add(id)
   error.value = ''
 
   try {
-    const result = await bookSession(selectedSession.value.id, selectedContract.value || undefined, acceptNonCancellable.value)
+    // The sheet can be closed, or show another session, when the answer comes
+    const result = await bookSession(id, selectedContract.value || undefined, acceptNonCancellable.value)
 
     if (result.success) {
-      showSessionModal.value = false
+      if (selectedSession.value?.id === id) showSessionModal.value = false
       setSuccessMessage(
         result.booking?.booking_status === 'WAITLISTED'
           ? `已加入候補名單 (第 ${result.waitlist_position} 順位)`
@@ -186,17 +189,18 @@ const handleBook = async () => {
       )
 
       // Refresh sessions to update counts
-      await Promise.all([loadGroupSchedule(), refreshCredits()])
+      void loadGroupSchedule()
+      void refreshCredits()
     } else {
-      error.value = result.message
+      if (selectedSession.value?.id === id) error.value = result.message
+      else toast.error(result.message)
       // The class may have changed since the timetable loaded, e.g. it can no longer be cancelled
-      const id = selectedSession.value.id
       await loadGroupSchedule()
       const fresh = upcomingSessions.value.find(s => s.id === id)
       if (fresh && selectedSession.value?.id === id) selectedSession.value = fresh
     }
   } finally {
-    isProcessing.value = false
+    pending.delete(id)
   }
 }
 
@@ -209,45 +213,50 @@ const startCancel = (booking: Booking) => {
 
 // Confirm cancel
 const confirmCancel = async () => {
-  if (isProcessing.value || !bookingToCancel.value) return
+  const target = bookingToCancel.value
+  if (!target || pending.has(target.id)) return
 
-  isProcessing.value = true
+  pending.add(target.id)
   error.value = ''
-
-  if (bookingToCancel.value.kind === 'pt') {
-    try {
-      await pt.cancel(bookingToCancel.value.id)
-      showCancelConfirm.value = false
-      bookingToCancel.value = null
-      ptAvailabilityRevision.value++
-      setSuccessMessage('教練課預約已取消')
-      await Promise.all([loadPtBookings(), refreshCredits()])
-    } catch (cause) {
-      error.value = extractErrorMessage(cause, '取消失敗')
-    } finally {
-      isProcessing.value = false
-    }
-    return
+  const isShown = () => bookingToCancel.value?.id === target.id
+  const done = (message: string) => {
+    if (isShown()) closeCancelConfirm()
+    setSuccessMessage(message)
+  }
+  const failed = (message: string) => {
+    if (isShown()) error.value = message
+    else toast.error(message)
   }
 
   try {
-    const result = await cancelBooking(bookingToCancel.value.id)
+    if (target.kind === 'pt') {
+      await pt.cancel(target.id)
+      // Drop a list read that started before the cancel
+      latestList++
+      ptBookings.value = ptBookings.value.map(b => b.id === target.id ? { ...b, booking_status: 'CANCELLED' as const } : b)
+      ptAvailabilityRevision.value++
+      done('教練課預約已取消')
+      void loadPtBookings()
+      void refreshCredits()
+      return
+    }
+
+    const result = await cancelBooking(target.id)
 
     if (result.success) {
-      showCancelConfirm.value = false
-      bookingToCancel.value = null
-      setSuccessMessage(result.message || '預約已取消')
+      done(result.message || '預約已取消')
 
       // Refresh data
-      await Promise.all([
-        loadGroupSchedule(),
-        fetchMyBookings(), refreshCredits()
-      ])
+      void loadGroupSchedule()
+      void fetchMyBookings()
+      void refreshCredits()
     } else {
-      error.value = result.message
+      failed(result.message)
     }
+  } catch (cause) {
+    failed(extractErrorMessage(cause, '取消失敗'))
   } finally {
-    isProcessing.value = false
+    pending.delete(target.id)
   }
 }
 
@@ -285,6 +294,10 @@ const visibleUpcomingBookings = computed(() =>
 )
 
 const isLoading = computed(() => classesLoading.value || bookingsLoading.value)
+// The spinner replaces a tab only when the tab has nothing to show, so the chosen day and scroll stay
+const hasContent = computed(() => groupClassesEnabled.value && activeTab.value === 'schedule'
+  ? upcomingSessions.value.length > 0
+  : upcomingBookings.value.length + pastBookings.value.length > 0)
 
 // Review handlers
 let reviewSeq = 0
@@ -302,12 +315,14 @@ const handleReview = async (booking: Booking) => {
   showReviewModal.value = true
 }
 
-const handleReviewSubmitted = async () => {
+// The answer already says what the card shows, so the list is not reloaded
+const setReviewed = (bookingId: string, reviewed: boolean) => {
+  const row = pastGroupBookings.value.find(b => b.id === bookingId)
+  if (row) row.has_review = reviewed
+  if (reviewBooking.value?.id !== bookingId) return
   showReviewModal.value = false
   reviewBooking.value = null
   reviewEligibility.value = null
-  // Refresh bookings to update has_review flag
-  await fetchMyBookings()
 }
 
 const getReviewClassName = (booking: Booking | null): string => {
@@ -339,23 +354,29 @@ async function onPtBooked() {
 const showPtScanner = ref(false)
 const ptAttendance = ref<PtAttendance | null>(null)
 const ptScanError = ref('')
+const isScanning = ref(false)
 function openPtScanner() {
   ptScanError.value = ''
   showPtScanner.value = true
 }
 async function onPtScan(token: string) {
   showPtScanner.value = false
+  if (isScanning.value) return
+  isScanning.value = true
   try {
     if (token.startsWith('group:')) {
       await attendClass(token)
       setSuccessMessage('團課簽到成功')
-      await Promise.all([fetchMyBookings(), refreshCredits()])
-      return
+      void fetchMyBookings()
+    } else {
+      ptAttendance.value = await pt.attend(token)
+      void loadPtBookings()
     }
-    ptAttendance.value = await pt.attend(token)
-    await Promise.all([loadPtBookings(), refreshCredits()])
+    void refreshCredits()
   } catch (cause) {
     ptScanError.value = extractErrorMessage(cause, '簽到失敗，請重新掃描')
+  } finally {
+    isScanning.value = false
   }
 }
 </script>
@@ -364,9 +385,9 @@ async function onPtScan(token: string) {
   <div class="page--mobile bookings">
     <header class="hd rise">
       <h1 class="large-title">課程預約</h1>
-      <button class="btn btn-secondary pt-scan" type="button" @click="openPtScanner">
+      <button class="btn btn-secondary pt-scan" type="button" :disabled="isScanning" @click="openPtScanner">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10" /></svg>
-        掃碼簽到
+        <span aria-live="polite">{{ isScanning ? '簽到處理中…' : '掃碼簽到' }}</span>
       </button>
     </header>
 
@@ -392,12 +413,12 @@ async function onPtScan(token: string) {
           </button>
         </div>
 
-        <div v-if="isLoading" class="loading-state" role="status">
+        <div v-if="isLoading && !hasContent" class="loading-state" role="status">
           <div class="spin" />
           <p>載入中...</p>
         </div>
 
-        <div v-else-if="groupClassesEnabled && activeTab === 'schedule'" class="tab-content">
+        <div v-else-if="groupClassesEnabled && activeTab === 'schedule'" class="tab-content" :class="{ 'is-refreshing': classesLoading }" :aria-busy="classesLoading">
           <div class="schedule-filter">
             <label>課表起日 <input type="date" class="input" :value="scheduleStart" :min="today" @change="changeScheduleStart"></label>
             <label><input v-model="showAllBranches" type="checkbox"> 顯示其他分店</label>
@@ -405,7 +426,7 @@ async function onPtScan(token: string) {
           <WeeklySchedule :key="scheduleStart" :start-date="scheduleStart" :sessions="upcomingSessions" @select-session="handleSelectSession" />
         </div>
 
-        <div v-else class="tab-content">
+        <div v-else class="tab-content" :class="{ 'is-refreshing': bookingsLoading }" :aria-busy="bookingsLoading">
           <p v-if="ptListError" class="alert alert--error" role="alert">{{ ptListError }}</p>
           <template v-if="upcomingBookings.length > 0">
             <div class="sec"><h2>即將到來</h2><span class="footnote">{{ upcomingBookings.length }} 筆</span></div>
@@ -512,9 +533,9 @@ async function onPtScan(token: string) {
             </div>
             <div v-else class="acts2">
               <button class="btn btn-tinted-gray btn-large" type="button" @click="closeSessionModal">取消</button>
-              <button class="btn btn-primary btn-large" type="button" :disabled="isProcessing || (selectedSession?.class?.non_cancellable && !acceptNonCancellable)" @click="handleBook">
-                <span v-if="isProcessing" class="spin" />
-                {{ isSessionFullNow ? '加入候補' : '確認預約' }}
+              <button class="btn btn-primary btn-large" type="button" :disabled="pending.has(selectedSession?.id || '') || (selectedSession?.class?.non_cancellable && !acceptNonCancellable)" @click="handleBook">
+                <span v-if="pending.has(selectedSession?.id || '')" class="spin" />
+                {{ pending.has(selectedSession?.id || '') ? '處理中…' : isSessionFullNow ? '加入候補' : '確認預約' }}
               </button>
             </div>
           </div>
@@ -543,9 +564,9 @@ async function onPtScan(token: string) {
 
             <div class="acts2">
               <button class="btn btn-tinted-gray btn-large" type="button" @click="closeCancelConfirm">返回</button>
-              <button class="btn btn-large btn-solid-danger" type="button" :disabled="isProcessing" @click="confirmCancel">
-                <span v-if="isProcessing" class="spin" />
-                確認取消
+              <button class="btn btn-large btn-solid-danger" type="button" :disabled="pending.has(bookingToCancel?.id || '')" @click="confirmCancel">
+                <span v-if="pending.has(bookingToCancel?.id || '')" class="spin" />
+                {{ pending.has(bookingToCancel?.id || '') ? '取消中…' : '確認取消' }}
               </button>
             </div>
           </div>
@@ -591,9 +612,10 @@ async function onPtScan(token: string) {
       :session-date="getReviewSessionDate(reviewBooking)"
       :existing-review="reviewEligibility?.existing_review"
       @close="showReviewModal = false"
-      @submitted="handleReviewSubmitted"
-      @updated="handleReviewSubmitted"
-      @deleted="handleReviewSubmitted"
+      @submitted="(_id: string, bookingId: string) => setReviewed(bookingId, true)"
+      @queued="setReviewed($event, true)"
+      @updated="setReviewed($event, true)"
+      @deleted="setReviewed($event, false)"
     />
   </div>
 </template>

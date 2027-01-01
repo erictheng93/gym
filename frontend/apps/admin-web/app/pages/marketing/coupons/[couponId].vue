@@ -81,9 +81,12 @@ const usedPercent = computed(() => Math.round(usagePercentage.value ?? 0))
 
 const planName = (planId: string) => plans.value.find(plan => plan.id === planId)?.name || planId
 
+const isToggling = ref(false)
+const isDeleting = ref(false)
+
 // Enable / disable (PATCH isActive)
 const handleToggleActive = async () => {
-  if (!coupon.value) return
+  if (!coupon.value || isToggling.value) return
 
   const enable = coupon.value.isActive === false
   const actionText = enable ? '啟用' : '停用'
@@ -95,13 +98,19 @@ const handleToggleActive = async () => {
     confirmVariant: enable ? 'primary' : 'danger'
   })
 
-  if (!confirmed) return
+  if (!confirmed || isToggling.value) return
 
-  // setCouponActive shows the backend's error itself and returns null on failure
-  const result = await setCouponActive(couponId.value, enable)
-  if (!result) return
-  toast.success(`優惠券已${actionText}`)
-  await loadCoupon()
+  isToggling.value = true
+  try {
+    // setCouponActive shows the backend's error itself and returns null on failure
+    const result = await setCouponActive(couponId.value, enable)
+    if (!result) return
+    // PATCH has no stats or branch: take only the flag it changed
+    if (coupon.value) coupon.value.isActive = result.isActive
+    toast.success(`優惠券已${actionText}`)
+  } finally {
+    isToggling.value = false
+  }
 }
 
 // Permanent delete (admin only)
@@ -113,12 +122,17 @@ const handleDelete = async () => {
     confirmVariant: 'danger'
   })
 
-  if (!confirmed) return
+  if (!confirmed || isDeleting.value) return
 
-  const deleted = await deleteCoupon(couponId.value)
-  if (!deleted) return
-  toast.success('優惠券已刪除')
-  await router.push('/marketing/coupons')
+  isDeleting.value = true
+  try {
+    const deleted = await deleteCoupon(couponId.value)
+    if (!deleted) return
+    toast.success('優惠券已刪除')
+    await router.push('/marketing/coupons')
+  } finally {
+    isDeleting.value = false
+  }
 }
 
 const totalUsage = computed(() => coupon.value?.stats?.totalUsage ?? 0)
@@ -153,15 +167,16 @@ const usagePercentage = computed(() => {
             v-if="canToggle"
             class="btn"
             :class="coupon.isActive === false ? 'btn-primary' : 'btn-tinted-gray'"
+            :disabled="isToggling || isDeleting"
             @click="handleToggleActive"
           >
-            {{ coupon.isActive === false ? '啟用' : '停用' }}
+            {{ isToggling ? '處理中...' : coupon.isActive === false ? '啟用' : '停用' }}
           </button>
-          <button v-if="canDelete" class="btn btn-danger" @click="handleDelete">
+          <button v-if="canDelete" class="btn btn-danger" :disabled="isToggling || isDeleting" @click="handleDelete">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
             </svg>
-            刪除
+            {{ isDeleting ? '刪除中...' : '刪除' }}
           </button>
         </div>
       </header>

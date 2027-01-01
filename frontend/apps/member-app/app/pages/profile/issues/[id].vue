@@ -30,8 +30,11 @@ const editForm = reactive({
 const loadIssue = async () => {
   isLoading.value = true
   try {
-    issue.value = await getIssue(issueId.value)
-    if (!issue.value) {
+    const next = await getIssue(issueId.value)
+    // A failed reload keeps the issue on screen
+    if (next) {
+      issue.value = next
+    } else if (!issue.value) {
       toast.error('找不到此問題')
       router.replace('/profile/issues')
     }
@@ -80,7 +83,7 @@ const saveEdit = async () => {
       if (result.data) {
         issue.value = { ...issue.value, ...result.data }
       } else {
-        await loadIssue()
+        void loadIssue()
       }
     } else {
       toast.error(result.message)
@@ -129,7 +132,7 @@ onMounted(() => {
     <h1 class="large-title">問題詳情</h1>
     <p class="lede">即時掌握處理進度</p>
 
-    <div v-if="isLoading" class="stack">
+    <div v-if="isLoading && !issue" class="stack">
       <div class="skeleton" style="height: 150px" />
       <div class="skeleton" style="height: 120px" />
     </div>

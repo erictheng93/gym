@@ -15,6 +15,8 @@ const toast = { success: vi.fn(), error: vi.fn() }
 const confirm = vi.fn()
 beforeEach(() => {
   vi.clearAllMocks()
+  actions.pendingMakeupApprovals.value = [fixture]
+  actions.makeupRequests.value = [{ ...fixture }]
   for (const [key, value] of Object.entries({ computed, ref, onMounted, watch })) vi.stubGlobal(key, value)
   vi.stubGlobal('definePageMeta', vi.fn())
   vi.stubGlobal('useAuth', () => ({ currentEmployee: ref({ id: 'actor', branch_id: 'b1' }), checkAuth: vi.fn() }))
@@ -26,22 +28,28 @@ const mountPage = () => mount(MakeupPage, { global: { stubs: {
   EmptyState: true, LoadingState: true, DataPagination: true
 } } })
 
-it.each([['APPROVE', '.btn-approve'], ['REJECT', '.btn-reject']])('keeps notes after a failed %s and retries from the same dialog', async (action, selector) => {
+it.each([['APPROVE', '.btn-approve'], ['REJECT', '.btn-reject']])('closes the dialog at once on %s, keeps notes after a refusal, then removes the row', async (action, selector) => {
   const wrapper = mountPage()
   await flushPromises()
   await wrapper.findAll('.segmented button')[1]!.trigger('click')
   await wrapper.get('.q-act ' + selector).trigger('click')
   await wrapper.get('textarea').setValue('已確認')
-  actions.reviewMakeup.mockRejectedValueOnce(new Error('Conflict')).mockResolvedValueOnce(fixture)
+  let refuse!: (error: Error) => void
+  actions.reviewMakeup.mockReturnValueOnce(new Promise((_, reject) => { refuse = reject })).mockResolvedValueOnce(fixture)
   await wrapper.get('.modal-footer button:last-child').trigger('click')
+  expect(wrapper.find('textarea').exists()).toBe(false)
+  expect(wrapper.get('.q-act').text()).toBe('處理中…')
+  expect(wrapper.get('.q-act button').attributes('disabled')).toBeDefined()
+  refuse(new Error('Conflict'))
   await flushPromises()
   expect(toast.error).toHaveBeenCalledWith('Conflict')
   expect(toast.success).not.toHaveBeenCalled()
+  await wrapper.get('.q-act ' + selector).trigger('click')
   expect(wrapper.get('textarea').element.value).toBe('已確認')
   await wrapper.get('.modal-footer button:last-child').trigger('click')
   await flushPromises()
   expect(actions.reviewMakeup).toHaveBeenLastCalledWith('request', 'actor', action, '已確認')
-  expect(wrapper.find('textarea').exists()).toBe(false)
+  expect(wrapper.find('.q-act').exists()).toBe(false)
   expect(actions.fetchPendingMakeupApprovals).toHaveBeenCalledTimes(2)
   wrapper.unmount()
 })
@@ -119,5 +127,15 @@ it('shows the reviewer the shift length and a next-day check-out, in the list an
   await wrapper.get('.q-act .btn-approve').trigger('click')
   expect(wrapper.get('.review-confirmation').text()).toContain('隔天下班 · 工時 23 小時')
   wrapper.unmount()
-  actions.pendingMakeupApprovals.value = [fixture]
+})
+
+it('says the approvals could not be loaded instead of claiming there are none', async () => {
+  actions.pendingMakeupApprovals.value = []
+  ;(actions as Record<string, unknown>).isPendingMakeupFailed = ref(true)
+  const wrapper = mountPage()
+  await flushPromises()
+  await wrapper.findAll('.segmented button')[1]!.trigger('click')
+  expect(wrapper.find('empty-state-stub').attributes('title')).toBe('無法載入待審核申請')
+  delete (actions as Record<string, unknown>).isPendingMakeupFailed
+  wrapper.unmount()
 })

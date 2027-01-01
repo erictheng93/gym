@@ -39,10 +39,13 @@ const loading = ref(true)
 const loadError = ref('')
 
 let request = 0
+/** Filters and page of the rows on screen: a failed reload keeps them only when they are still asked for */
+let shownKey = ''
 async function load() {
   const current = ++request
   loading.value = true
   loadError.value = ''
+  const key = JSON.stringify([filters, page.value])
   try {
     // The other filters narrow the list only: a net amount of "expenses" alone would mislead.
     const { branchId, from, to } = filters
@@ -51,9 +54,16 @@ async function load() {
     rows.value = list.rows
     total.value = list.total
     summary.value = totals
+    shownKey = key
+    // A dialog opened before this reload must act on what the server has now
+    if (voiding.value) voiding.value = list.rows.find(row => row.id === voiding.value!.id) ?? voiding.value
   } catch (error) {
     if (current !== request) return
-    summary.value = null
+    if (key !== shownKey) {
+      rows.value = []
+      total.value = 0
+      summary.value = null
+    }
     loadError.value = apiErrorMessage(error, '收支明細載入失敗')
   } finally {
     if (current === request) loading.value = false
@@ -96,10 +106,19 @@ async function write(action: () => Promise<unknown>, done: string) {
     return true
   } catch (error) {
     dialogError.value = apiErrorMessage(error, '儲存失敗，請再試一次')
+    if (isStale(error)) void load()
     return false
   } finally {
     saving.value = false
   }
+}
+
+/** The server refused because the row on screen is out of date */
+const isStale = (error: unknown) => [404, 409].includes((error as { status?: number }).status ?? 0)
+/** Shows a confirmed or voided row at once; the reload that follows brings the rest */
+function mark(id: string, changes: Partial<LedgerRow>) {
+  const row = rows.value.find(row => row.id === id)
+  if (row) Object.assign(row, changes)
 }
 
 const formOpen = ref(false)
@@ -131,8 +150,22 @@ async function submitForm() {
   if (await write(() => id ? api.update(id, entry) : api.create({ ...entry, branchId, status }), id ? '已更新' : '已新增')) formOpen.value = false
 }
 
+// Confirming locks its own row only, so staff can work down the queue
+const confirming = reactive(new Set<string>())
 async function confirmEntry(row: LedgerRow) {
-  if (!await write(() => api.confirmEntry(row), '已確認') && dialogError.value) toast.error(dialogError.value)
+  if (confirming.has(row.id)) return
+  confirming.add(row.id)
+  try {
+    await api.confirmEntry(row)
+    mark(row.id, { status: 'CONFIRMED' })
+    toast.success('已確認')
+    void load()
+  } catch (error) {
+    toast.error(apiErrorMessage(error, '儲存失敗，請再試一次'))
+    if (isStale(error)) void load()
+  } finally {
+    confirming.delete(row.id)
+  }
 }
 
 const voiding = ref<LedgerRow | null>(null)
@@ -145,7 +178,11 @@ async function submitVoid() {
   const row = voiding.value
   const reason = voidReason.value.trim()
   if (!row || !reason) return
-  if (await write(() => api.voidEntry(row.id, reason, row.status as LedgerStatus), '已作廢')) voiding.value = null
+  const send = async () => {
+    await api.voidEntry(row.id, reason, row.status as LedgerStatus)
+    mark(row.id, { status: 'VOIDED', voidReason: reason })
+  }
+  if (await write(send, '已作廢')) voiding.value = null
 }
 </script>
 
@@ -211,11 +248,11 @@ async function submitVoid() {
       <span>{{ loadError }}</span>
       <button type="button" class="btn btn-secondary btn-small" @click="load">重試</button>
     </div>
-    <LoadingState v-else-if="loading" :message="MESSAGES.ACTIONS.LOADING" />
-    <div v-else-if="!rows.length" class="card">
+    <LoadingState v-if="loading && !rows.length" :message="MESSAGES.ACTIONS.LOADING" />
+    <div v-else-if="!loadError && !rows.length" class="card">
       <EmptyState title="沒有符合的收支" description="調整篩選條件，或新增一筆合約以外的收支" icon="dollar" />
     </div>
-    <ul v-else class="card card--flush entries">
+    <ul v-else-if="rows.length" class="card card--flush entries" :class="{ 'is-refreshing': loading }" :aria-busy="loading">
       <li v-for="row in rows" :key="row.id" :data-row="row.id">
         <div class="entry__main">
           <p class="entry__title">
@@ -233,15 +270,15 @@ async function submitVoid() {
         <strong class="entry__amount" :class="amountClass(row)">{{ signed(row) }}</strong>
         <div v-if="row.source === 'LEDGER' && row.status !== 'VOIDED'" class="entry__actions">
           <template v-if="row.status === 'PENDING'">
-            <button type="button" class="btn btn-secondary" :disabled="saving" @click="confirmEntry(row)">確認</button>
-            <button type="button" class="btn btn-tinted-gray" :disabled="saving" @click="openForm(row)">編輯</button>
+            <button type="button" class="btn btn-secondary" :disabled="confirming.has(row.id)" @click="confirmEntry(row)">{{ confirming.has(row.id) ? MESSAGES.ACTIONS.PROCESSING : '確認' }}</button>
+            <button type="button" class="btn btn-tinted-gray" :disabled="confirming.has(row.id)" @click="openForm(row)">編輯</button>
           </template>
-          <button type="button" class="btn btn-danger" :disabled="saving" @click="openVoid(row)">作廢</button>
+          <button type="button" class="btn btn-danger" :disabled="confirming.has(row.id)" @click="openVoid(row)">作廢</button>
         </div>
       </li>
     </ul>
 
-    <DataPagination v-if="!loadError && total > limit" v-model="page" :total-pages="Math.ceil(total / limit)" :total="total" />
+    <DataPagination v-if="total > limit" v-model="page" :total-pages="Math.ceil(total / limit)" :total="total" />
 
     <AppModal v-model="formOpen" :title="editingId ? '編輯待確認收支' : '新增收支'" :dismissible="!saving">
       <form id="ledger-form" class="form-grid" @submit.prevent="submitForm">
@@ -287,7 +324,7 @@ async function submitVoid() {
       <template #footer>
         <p v-if="dialogError" class="dialog-error" role="alert">{{ dialogError }}</p>
         <button type="button" class="btn btn-tinted-gray" :disabled="saving" @click="formOpen = false">取消</button>
-        <button type="submit" form="ledger-form" class="btn btn-primary" :disabled="saving">儲存</button>
+        <button type="submit" form="ledger-form" class="btn btn-primary" :disabled="saving">{{ saving ? '儲存中…' : '儲存' }}</button>
       </template>
     </AppModal>
 
@@ -301,7 +338,7 @@ async function submitVoid() {
       <template #footer>
         <p v-if="dialogError" class="dialog-error" role="alert">{{ dialogError }}</p>
         <button type="button" class="btn btn-tinted-gray" :disabled="saving" @click="voiding = null">取消</button>
-        <button type="submit" form="ledger-void" class="btn btn-solid-danger" :disabled="saving || !voidReason.trim()">作廢</button>
+        <button type="submit" form="ledger-void" class="btn btn-solid-danger" :disabled="saving || !voidReason.trim()">{{ saving ? '處理中…' : '作廢' }}</button>
       </template>
     </AppModal>
   </div>

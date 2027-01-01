@@ -23,12 +23,15 @@ const time = new Intl.DateTimeFormat('zh-TW', {
 })
 const timestamp = (value: string) => time.format(new Date(value))
 
+let listRequest = 0
 async function load() {
+  const current = ++listRequest
   listError.value = ''
   try {
-    rows.value = await api.list()
+    const list = await api.list()
+    if (current === listRequest) rows.value = list
   } catch (e) {
-    listError.value = e instanceof Error ? e.message : '歷史合約載入失敗'
+    if (current === listRequest) listError.value = e instanceof Error ? e.message : '歷史合約載入失敗'
   }
 }
 onMounted(load)
@@ -61,8 +64,10 @@ async function save() {
     const state = await api.link(doc.id, doc.linked ? null : contractId.value, reason.value.trim(), doc.version)
     Object.assign(doc, state)
     contractId.value = reason.value = ''
+    const row = rows.value.find(row => row.id === doc.id)
+    if (row) row.linked = state.linked
     // Reading the document again would record an extra audit event.
-    await load()
+    void load()
   } catch (e) {
     error.value = e instanceof Error ? e.message : '連結更新失敗'
   } finally {
@@ -75,7 +80,7 @@ async function save() {
   <section v-if="rows.length || listError" class="history" aria-label="歷史合約">
     <h2>歷史合約</h2>
     <p v-if="listError" role="alert">{{ listError }} <button class="btn btn-secondary btn-small" @click="load">重試</button></p>
-    <template v-else>
+    <template v-if="rows.length">
       <p v-if="isStoreManager" class="muted">開啟全文會留下查閱紀錄</p>
       <ul class="card">
         <li v-for="row in rows" :key="row.id">
@@ -128,7 +133,7 @@ async function save() {
         <small class="muted">文件編號：{{ selected.id }}</small>
         <button class="btn btn-secondary" :disabled="saving" @click="close">關閉</button>
         <button v-if="detail && (detail.linked || contracts.length)" class="btn btn-primary" :disabled="!canSave" @click="save">
-          {{ detail.linked ? '解除連結' : '連結合約' }}
+          {{ saving ? '處理中…' : detail.linked ? '解除連結' : '連結合約' }}
         </button>
       </div>
     </template>

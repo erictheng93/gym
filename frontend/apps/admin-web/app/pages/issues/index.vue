@@ -25,19 +25,26 @@ const loading = ref(true)
 const error = ref('')
 const employees = ref<{ id: string; fullName: string; branchId: string | null; jobTitleId: string | null }[]>([])
 let queryVersion = 0
+let shownQuery = ''
+let detailVersion = 0
 const formatTime = (value: string) => new Date(value).toLocaleString('zh-TW', { dateStyle: 'short', timeStyle: 'short' })
 
 async function load() {
   const version = ++queryVersion
+  const query = JSON.stringify([filters.status, filters.branchId, page.value])
   loading.value = true
   error.value = ''
   try {
     const result = await list({ ...filters, page: page.value })
     if (version !== queryVersion) return
     rows.value = result.data ?? []
+    shownQuery = query
     pages.value = Math.max(1, result.pagination?.totalPages ?? 1)
   } catch (e) {
-    if (version === queryVersion) error.value = e instanceof Error ? e.message : '載入問題回報失敗'
+    if (version !== queryVersion) return
+    error.value = e instanceof Error ? e.message : '載入問題回報失敗'
+    // A failed reload keeps its rows; rows of another filter must not stay
+    if (query !== shownQuery) rows.value = []
   } finally {
     if (version === queryVersion) loading.value = false
   }
@@ -48,16 +55,17 @@ onMounted(async () => { fetchBranches(); fetchJobTitles(); load(); employees.val
 
 const selected = ref<IssueReportDetail | null>(null)
 const form = reactive({ status: '' as IssueStatus | '', assignedTo: '', reply: '' })
-const saving = ref(false)
+const savingIds = ref(new Set<string>())
 const panel = ref<HTMLElement | null>(null)
 const coachTitleIds = computed(() => new Set(jobTitles.value.filter(t => coachTitleCodes.includes(t.code)).map(t => t.id)))
 const assignees = computed(() => employees.value.filter(e => e.branchId === selected.value?.branch.id && !coachTitleIds.value.has(e.jobTitleId ?? '')))
 const panelStatusOptions = computed(() => statusOptions.filter(s => s === selected.value?.status || nextStatuses[selected.value?.status ?? 'CLOSED'].includes(s)))
 
 async function open(id: string) {
+  const version = ++detailVersion
   try {
     const { data } = await get(id)
-    if (!data) return
+    if (!data || version !== detailVersion) return
     selected.value = data
     Object.assign(form, { status: data.status, assignedTo: data.assignedTo?.id ?? '', reply: '' })
     await nextTick()
@@ -67,24 +75,52 @@ async function open(id: string) {
   }
 }
 
+// Reads the open report again; it never reopens a closed panel or replaces another report
+async function refresh(id: string) {
+  if (selected.value?.id !== id) return
+  const version = ++detailVersion
+  try {
+    const { data } = await get(id)
+    const shown = selected.value
+    if (!data || version !== detailVersion || shown?.id !== id) return
+    // Fields the user has not touched follow the server
+    if (form.status === shown.status) form.status = data.status
+    if (form.assignedTo === (shown.assignedTo?.id ?? '')) form.assignedTo = data.assignedTo?.id ?? ''
+    selected.value = data
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : '載入問題回報失敗')
+  }
+}
+
 async function submit() {
   const issue = selected.value
-  if (!issue) return
+  if (!issue || savingIds.value.has(issue.id)) return
   const body: IssueReportUpdate = {}
   if (form.status && form.status !== issue.status) body.status = form.status
   if (form.assignedTo !== (issue.assignedTo?.id ?? '')) body.assignedTo = form.assignedTo || null
   if (form.reply.trim()) body.reply = form.reply.trim()
   if (!Object.keys(body).length) return
-  saving.value = true
+  savingIds.value.add(issue.id)
   try {
     await update(issue.id, body)
-    toast.success('已更新問題回報')
-    await Promise.all([open(issue.id), load()])
   } catch (e) {
     toast.error(e instanceof Error ? e.message : '更新失敗')
+    return
   } finally {
-    saving.value = false
+    savingIds.value.delete(issue.id)
   }
+  toast.success('已更新問題回報')
+  const shown = selected.value
+  if (shown?.id === issue.id) {
+    // Cleared at once so the same reply cannot be sent twice
+    if (form.reply.trim() === body.reply) form.reply = ''
+    if (body.status) shown.status = body.status
+    if (body.assignedTo !== undefined) {
+      const name = employees.value.find(e => e.id === body.assignedTo)?.fullName ?? ''
+      shown.assignedTo = body.assignedTo ? { id: body.assignedTo, name } : null
+    }
+  }
+  await Promise.all([refresh(issue.id), load()])
 }
 </script>
 
@@ -101,10 +137,10 @@ async function submit() {
         <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
       </select>
     </div>
-    <p v-if="loading" role="status">載入中…</p>
-    <p v-else-if="error" role="alert">{{ error }} <button class="btn" @click="load">重試</button></p>
-    <p v-else-if="!rows.length" class="empty-state">沒有符合條件的問題回報</p>
-    <div v-else class="card table-wrap">
+    <p v-if="error" role="alert">{{ error }} <button class="btn" @click="load">重試</button></p>
+    <p v-if="loading && !rows.length" role="status">載入中…</p>
+    <p v-else-if="!rows.length && !error" class="empty-state">沒有符合條件的問題回報</p>
+    <div v-else-if="rows.length" class="card table-wrap" :class="{ 'is-refreshing': loading }" :aria-busy="loading">
       <table>
         <thead><tr><th>建立時間</th><th>會員</th><th>分店</th><th>類型</th><th>標題</th><th>狀態</th><th>負責人</th></tr></thead>
         <tbody>
@@ -160,7 +196,7 @@ async function submit() {
           <label class="field"><span class="field__label">回覆會員</span>
             <textarea v-model="form.reply" class="textarea" maxlength="2000" placeholder="回覆內容會通知會員並顯示在處理歷程" />
           </label>
-          <button class="btn btn-primary" type="submit" :disabled="saving">{{ saving ? '送出中…' : '送出' }}</button>
+          <button class="btn btn-primary" type="submit" :disabled="savingIds.has(selected.id)">{{ savingIds.has(selected.id) ? '送出中…' : '送出' }}</button>
         </form>
       </aside>
     </template>

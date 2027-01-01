@@ -266,22 +266,23 @@ export const useCheckin = () => {
   /**
    * POST /api/check-ins. The backend validates the ACTIVE contract and the sessions left,
    * reports the class credits left on the contract.
-   * Returns null after showing the backend's reason (e.g. 會員無有效合約 / 剩餘次數不足).
+   * On refusal or failure returns the backend's reason (e.g. 會員無有效合約 / 剩餘次數不足) as `refused`.
    */
   const performCheckin = async (options: {
     memberId: string
     branchId: string
     contractId?: string
     checkInMethod?: CheckinMethod
-  }): Promise<CheckinResult | null> => {
+  }): Promise<CheckinResult | { refused: string }> => {
     try {
       return await postCheckin(options)
     } catch (error) {
+      const refused = apiErrorMessage(error, MESSAGES.ERRORS.CHECKIN)
       handleError(error, {
         context: 'useCheckin.performCheckin',
-        customMessage: apiErrorMessage(error, MESSAGES.ERRORS.CHECKIN)
+        customMessage: refused
       })
-      return null
+      return { refused }
     }
   }
 

@@ -597,4 +597,20 @@ describe('useGoals', () => {
       expect(abandonedGoals.value).toHaveLength(0)
     })
   })
+
+  describe('optimistic status', () => {
+    it('shows the new status before the server answers and restores it on failure', async () => {
+      const g = useGoals()
+      g.goals.value = [{ ...mockGoalInProgress }] as never
+      let fail!: (reason: unknown) => void
+      mockFetch.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+
+      const change = g.updateGoal(g.goals.value[0]!.id, { status: 'ACHIEVED' })
+      expect(g.goals.value[0]!.status).toBe('ACHIEVED')
+
+      fail(new Error('nope'))
+      expect((await change).success).toBe(false)
+      expect(g.goals.value[0]!.status).toBe('IN_PROGRESS')
+    })
+  })
 })

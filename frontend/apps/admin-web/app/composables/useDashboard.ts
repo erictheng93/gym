@@ -157,7 +157,7 @@ export interface RevenueTarget {
 function latestQuery<T>(loading?: { value: boolean }) {
   const pending = new Map<string, Promise<T>>()
   let latestKey: string
-  return (key: string, load: (isCurrent: () => boolean) => Promise<T>) => {
+  const run = (key: string, load: (isCurrent: () => boolean) => Promise<T>) => {
     latestKey = key
     if (loading) loading.value = true
     const existing = pending.get(key)
@@ -169,6 +169,12 @@ function latestQuery<T>(loading?: { value: boolean }) {
     pending.set(key, promise)
     return promise
   }
+  // After a write: reads already in flight must not write their result
+  run.discard = () => {
+    pending.clear()
+    latestKey = ''
+  }
+  return run
 }
 
 // ============================================
@@ -186,6 +192,13 @@ export const useDashboard = () => {
   const liveMetrics = ref<LiveMetrics | null>(null)
   const contractAlerts = ref<ContractAlertsResponse | null>(null)
   const revenueTargets = ref<RevenueTarget[]>([])
+  /** Targets shown before the server confirmed them, by branch */
+  const savingTargets = ref(new Map<string, RevenueTarget>())
+  // Replaces one branch's target; without a target the branch is removed
+  const putTarget = (branchId: string, target?: RevenueTarget) => {
+    const others = revenueTargets.value.filter(t => t.branch_id !== branchId)
+    revenueTargets.value = target ? [...others, target] : others
+  }
 
   const loadKPIs = latestQuery<DashboardKPIs | null>(isLoading)
   const loadAlerts = latestQuery<ContractAlertsResponse | null>()
@@ -290,7 +303,10 @@ export const useDashboard = () => {
 
         const data = await response.json()
         const targets = data.targets || []
-        if (isCurrent()) revenueTargets.value = targets
+        if (isCurrent()) {
+          revenueTargets.value = targets
+          savingTargets.value.forEach((target, id) => putTarget(id, target))
+        }
         return targets
       } catch (error) {
         if (isCurrent()) handleError(error, {
@@ -311,6 +327,16 @@ export const useDashboard = () => {
     month: number,
     targetAmount: number
   ): Promise<boolean> => {
+    const previous = revenueTargets.value.find(t => t.branch_id === branchId)
+    const actual = previous?.actual_amount
+    const next: RevenueTarget = {
+      ...(previous ?? { id: `temp-${branchId}`, branch_id: branchId, branch_name: '', year, month }),
+      target_amount: targetAmount,
+      // Same rounding as percentage() in the backend; unknown until the server answers for a new target
+      achievement_percent: actual === undefined ? undefined : targetAmount > 0 ? Math.round((actual / targetAmount) * 1000) / 10 : 0
+    }
+    savingTargets.value.set(branchId, next)
+    putTarget(branchId, next)
     try {
       const response = await authFetch(`${baseURL}/api/admin/dashboard/revenue-targets`, {
         method: 'PUT',
@@ -323,10 +349,14 @@ export const useDashboard = () => {
       })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
 
-      // 重新載入目標 (該月份)
-      await fetchRevenueTargets(year, undefined, month)
+      savingTargets.value.delete(branchId)
+      // 重新載入目標 (該月份)，不讓畫面等待
+      loadTargets.discard()
+      void fetchRevenueTargets(year, undefined, month)
       return true
     } catch (error) {
+      savingTargets.value.delete(branchId)
+      if (revenueTargets.value.find(t => t.branch_id === branchId)?.target_amount === targetAmount) putTarget(branchId, previous)
       handleError(error, {
         context: 'useDashboard.setRevenueTarget',
         customMessage: '設定營收目標失敗'
@@ -463,6 +493,7 @@ export const useDashboard = () => {
     liveStatus,
     contractAlerts,
     revenueTargets,
+    savingTargets,
 
     // Methods
     fetchKPIs,

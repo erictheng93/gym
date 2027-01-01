@@ -86,6 +86,8 @@ export const usePlans = () => {
   const { handleError } = useErrorHandler()
   const plans = useState<Plan[]>('plans', () => [])
   const isLoading = useState('plans_loading', () => false)
+  /** Filters of the plans in state, kept when a write clears the cache */
+  const shownKey = useState('plans_shown_key', () => '')
   const cacheMeta = useState<{ key: string; fetchedAt: number } | null>('plans_cache_meta', () => null)
 
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
@@ -124,13 +126,14 @@ export const usePlans = () => {
         if (!isCurrent()) return // stale
         plans.value = (data || []).map(normalizeApiPlan)
         cacheMeta.value = { key, fetchedAt: Date.now() }
+        shownKey.value = key
       } catch (error) {
         if (!isCurrent()) return
         handleError(error, {
           context: 'usePlans.fetchPlans',
           customMessage: MESSAGES.ERRORS.PLAN_FETCH_FAILED
         })
-        plans.value = []
+        if (shownKey.value !== key) plans.value = []
         cacheMeta.value = null
       } finally {
         if (isCurrent()) isLoading.value = false

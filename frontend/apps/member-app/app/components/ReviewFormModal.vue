@@ -11,9 +11,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'close'): void
-  (e: 'submitted', reviewId: string): void
-  (e: 'updated'): void
-  (e: 'deleted'): void
+  (e: 'submitted', reviewId: string, bookingId: string): void
+  (e: 'queued' | 'updated' | 'deleted', bookingId: string): void
 }>()
 
 const { submitReview, updateReview, deleteReview, getRatingLabel, isLoading } = useReviews()
@@ -40,26 +39,29 @@ const handleSubmit = async () => {
     return
   }
 
+  // The props can change while the request runs
+  const bookingId = props.bookingId
+
   if (isEditing.value && props.existingReview) {
     const result = await updateReview(props.existingReview.id, rating.value, comment.value)
     if (result.success) {
       toastSuccess('評價已更新')
-      emit('updated')
+      emit('updated', bookingId)
     } else {
       toastError(result.message)
     }
   } else {
     const result = await submitReview({
-      booking_id: props.bookingId,
+      booking_id: bookingId,
       rating: rating.value,
       comment: comment.value || undefined,
     })
     if (result.success && result.review_id) {
       toastSuccess('感謝您的評價！')
-      emit('submitted', result.review_id)
+      emit('submitted', result.review_id, bookingId)
     } else if (result.success) {
       toastSuccess(result.message)
-      emit('close')
+      emit('queued', bookingId)
     } else {
       toastError(result.message)
     }
@@ -69,10 +71,11 @@ const handleSubmit = async () => {
 const handleDelete = async () => {
   if (!props.existingReview) return
 
+  const bookingId = props.bookingId
   const result = await deleteReview(props.existingReview.id)
   if (result.success) {
     toastSuccess('評價已刪除')
-    emit('deleted')
+    emit('deleted', bookingId)
   } else {
     toastError(result.message)
   }

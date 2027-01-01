@@ -56,7 +56,7 @@ const handleSubmit = async (input: ClassInput) => {
       v-else
       :initial="classItem"
       :submitting="isSubmitting"
-      submit-label="儲存變更"
+      :submit-label="isSubmitting ? '儲存中…' : '儲存變更'"
       :cancel-to="`/classes/${classId}`"
       @submit="handleSubmit"
     />

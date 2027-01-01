@@ -149,13 +149,20 @@ const showAssignModal = ref(false)
 const newAssigneeId = ref('')
 const isAssigning = ref(false)
 
+// A reload that started before a newer change must not write over it
+let loadSeq = 0
+let pendingWrites = 0
+
 const loadLead = async () => {
+  const request = ++loadSeq
   isLoading.value = true
   try {
     // getLead shows the backend's reason itself and resolves null on failure
-    lead.value = await getLead(leadId.value, true)
+    const fetched = await getLead(leadId.value, true)
+    // A failed reload keeps the lead that is on screen
+    if (request === loadSeq && fetched) lead.value = fetched
   } finally {
-    isLoading.value = false
+    if (request === loadSeq) isLoading.value = false
   }
 }
 
@@ -163,18 +170,31 @@ onMounted(async () => {
   await Promise.all([loadLead(), canSelectAssignee.value && fetchAllEmployees().then(rows => { employees.value = rows })])
 })
 
+// Runs a write whose result is already on screen; the lead is read again when no write is left
+const write = async <T>(request: () => Promise<T>) => {
+  pendingWrites++
+  loadSeq++
+  try {
+    return await request()
+  } finally {
+    if (!--pendingWrites) void loadLead()
+  }
+}
+
 // Update status
 const handleUpdateStatus = async () => {
-  if (!newStatus.value) return
+  const row = lead.value
+  const next = newStatus.value
+  if (!row || !next || isUpdatingStatus.value) return
 
+  const previous = row.status
+  row.status = next
+  showStatusModal.value = false
   isUpdatingStatus.value = true
   try {
     // updateLead shows the backend's reason itself and resolves null on failure
-    const updated = await updateLead(leadId.value, { status: newStatus.value as LeadStatus })
-    if (!updated) return
-    toast.success('狀態已更新')
-    showStatusModal.value = false
-    await loadLead()
+    if (await write(() => updateLead(leadId.value, { status: next }))) toast.success('狀態已更新')
+    else if (row.status === next) row.status = previous
   } finally {
     isUpdatingStatus.value = false
   }
@@ -182,15 +202,19 @@ const handleUpdateStatus = async () => {
 
 // Assign lead
 const handleAssign = async () => {
-  if (!newAssigneeId.value) return
+  const row = lead.value
+  const next = newAssigneeId.value
+  if (!row || !next || isAssigning.value) return
 
+  const previous = { assignedToId: row.assignedToId, assignedTo: row.assignedTo }
+  const employee = employees.value.find(e => e.id === next)
+  row.assignedToId = next
+  if (employee) row.assignedTo = { id: next, fullName: employee.fullName }
+  showAssignModal.value = false
   isAssigning.value = true
   try {
-    const updated = await assignLead(leadId.value, newAssigneeId.value)
-    if (!updated) return
-    toast.success('已成功指派')
-    showAssignModal.value = false
-    await loadLead()
+    if (await write(() => assignLead(leadId.value, next))) toast.success('已成功指派')
+    else if (row.assignedToId === next) Object.assign(row, previous)
   } finally {
     isAssigning.value = false
   }
@@ -198,6 +222,7 @@ const handleAssign = async () => {
 
 // Convert to member
 const handleConvert = async () => {
+  if (isConverting.value) return
   isConverting.value = true
   try {
     // convertToMember shows the backend's reason itself and resolves null on failure
@@ -220,7 +245,7 @@ const handleDelete = async () => {
     confirmVariant: 'danger'
   })
 
-  if (!confirmed) return
+  if (!confirmed || isDeleting.value) return
 
   isDeleting.value = true
   try {
@@ -304,19 +329,34 @@ const timeline = computed<TimelineItem[]>(() => {
 // Manual activity log
 const activityType = ref<(typeof MANUAL_ACTIVITY_TYPES)[number]>('NOTE')
 const activityContent = ref('')
-const isAddingActivity = ref(false)
+let tempSeq = 0
 const handleAddActivity = async () => {
   const content = activityContent.value.trim()
-  if (!content) return
-  isAddingActivity.value = true
-  try {
-    const created = await addActivity(leadId.value, { type: activityType.value, content })
-    if (!created) return
+  const row = lead.value
+  if (!content || !row) return
+
+  const type = activityType.value
+  const tempId = `temp-${++tempSeq}`
+  row.activities = [
+    { id: tempId, type, content, oldValue: null, newValue: null, createdAt: new Date().toISOString(), actor: null },
+    ...(row.activities ?? [])
+  ]
+  activityContent.value = ''
+
+  const created = await write(() => addActivity(leadId.value, { type, content }))
+  const list = row.activities ?? []
+  const index = list.findIndex(item => item.id === tempId)
+  if (created) {
+    if (index >= 0) list[index] = created
     toast.success('已新增跟進紀錄')
-    activityContent.value = ''
-    await loadLead()
-  } finally {
-    isAddingActivity.value = false
+    return
+  }
+  if (index >= 0) list.splice(index, 1)
+  if (activityContent.value.trim()) {
+    toast.error(`未能新增的跟進紀錄：${content}`)
+  } else {
+    activityContent.value = content
+    activityType.value = type
   }
 }
 
@@ -338,7 +378,7 @@ const openAssignModal = () => {
 <template>
   <div class="page">
     <!-- Loading State -->
-    <div v-if="isLoading" class="loading-container">
+    <div v-if="isLoading && !lead" class="loading-container">
       <div class="loading-spinner-large" />
       <p class="text-secondary mt-md">{{ MESSAGES.ACTIONS.LOADING }}</p>
     </div>
@@ -357,6 +397,7 @@ const openAssignModal = () => {
             v-if="!isConverted && lead.status !== 'LOST'"
             type="button"
             class="btn btn-primary"
+            :disabled="isConverting || isDeleting"
             @click="showConvertModal = true"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -366,11 +407,11 @@ const openAssignModal = () => {
             </svg>
             轉換為會員
           </button>
-          <button v-if="isStoreManager" type="button" class="btn btn-danger" @click="handleDelete">
+          <button v-if="isStoreManager" type="button" class="btn btn-danger" :disabled="isDeleting" @click="handleDelete">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
             </svg>
-            刪除
+            {{ isDeleting ? '刪除中...' : '刪除' }}
           </button>
         </div>
       </header>
@@ -431,7 +472,7 @@ const openAssignModal = () => {
               <option v-for="t in MANUAL_ACTIVITY_TYPES" :key="t" :value="t">{{ ACTIVITY_META[t].title }}</option>
             </select>
             <input v-model="activityContent" class="input log-form__content" maxlength="2000" placeholder="新增跟進紀錄..." aria-label="紀錄內容" />
-            <button type="submit" class="btn btn-tinted-gray" :disabled="isAddingActivity || !activityContent.trim()">新增</button>
+            <button type="submit" class="btn btn-tinted-gray" :disabled="!activityContent.trim()">新增</button>
           </form>
 
           <ol class="tl">
@@ -513,6 +554,16 @@ const openAssignModal = () => {
         </div>
       </div>
     </template>
+
+    <!-- The first load failed or the lead does not exist -->
+    <div v-else class="empty-state card card-pad">
+      <div class="empty-state__title">找不到潛在客戶</div>
+      <div class="empty-state__desc">資料可能已被刪除，或暫時無法載入</div>
+      <div class="not-found__actions">
+        <button type="button" class="btn btn-secondary" @click="loadLead">重試</button>
+        <NuxtLink to="/leads" class="btn btn-primary">返回列表</NuxtLink>
+      </div>
+    </div>
 
     <!-- Status Modal -->
     <Teleport to="body">
@@ -645,6 +696,7 @@ const openAssignModal = () => {
 <style scoped>
 .loading-container { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 400px; }
 .card-pad { padding: 20px; }
+.not-found__actions { display: flex; gap: 8px; }
 .muted { color: var(--color-text-secondary); }
 .back { display: flex; align-items: center; gap: 14px; }
 .page-header { align-items: center; }
