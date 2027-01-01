@@ -7,13 +7,13 @@ import type { PtSignature, StaffPtSession } from '~/composables/usePtSessions'
 import { LABELS } from '~/constants'
 
 definePageMeta({ middleware: 'auth' })
-const { list, cancel, signature } = usePtSessions()
+const { list, cancel, signature, markAttendance } = usePtSessions()
 const { user } = useAuth()
 const { branches, fetchBranches } = useBranches()
 const toast = useToast()
 const labels = { BOOKED: '已預約', COMPLETED: '已到', NO_SHOW: '未到', CANCELLED: '已取消' }
 const methods = { QR: 'QR', MANUAL: '手動', SIGNATURE: '簽名' }
-// Cancelling and reading signatures are both for store managers and up.
+// Cancelling, marking for the coach and reading signatures are all for store managers and up.
 const isManager = computed(() => ['admin', 'manager'].includes(user.value?.role ?? ''))
 
 function addDays(ymd: string, days: number): string {
@@ -98,10 +98,8 @@ const canConfirm = computed(() => !cancelBusy.value && (!needsPreview.value ||
   (!cancelPreviewLoading.value && !cancelPreviewError.value && cancelPreviewDates.value.length > 0)))
 let cancelPreviewSeq = 0
 
-const cancelTargetStarted = computed(() => {
-  if (!cancelTarget.value) return false
-  return Date.parse(`${cancelTarget.value.sessionDate}T${cancelTarget.value.startTime.slice(0, 5)}+08:00`) <= Date.now()
-})
+const started = (row: StaffPtSession) => Date.parse(`${row.sessionDate}T${row.startTime.slice(0, 5)}+08:00`) <= Date.now()
+const cancelTargetStarted = computed(() => !!cancelTarget.value && started(cancelTarget.value))
 
 function openCancelModal(row: StaffPtSession) {
   cancelTarget.value = row
@@ -169,6 +167,52 @@ async function confirmCancel() {
     cancelBusy.value = false
   }
 }
+
+// Roll call on the coach's behalf (decision 135)
+const canMark = (row: StaffPtSession) => row.status !== 'CANCELLED' && !row.attendanceCorrected && started(row)
+const markTarget = ref<StaffPtSession | null>(null)
+const markAttended = ref<boolean | null>(null)
+const markReason = ref('')
+const markError = ref('')
+const markBusy = ref(false)
+const markCharge = computed(() => {
+  const row = markTarget.value
+  if (!row || markAttended.value === null) return ''
+  const charged = markAttended.value || row.deductNoShow
+  if (charged === row.countDeducted) return charged ? '這堂已扣過 1 堂，不會再扣。' : '不會扣堂。'
+  return charged ? '會扣 1 堂。' : '會退回已扣的 1 堂。'
+})
+
+function openMarkModal(row: StaffPtSession) {
+  markTarget.value = row
+  // A lesson already marked can only change to the other result.
+  markAttended.value = row.status === 'BOOKED' ? null : row.status === 'NO_SHOW'
+  markReason.value = markError.value = ''
+}
+
+async function confirmMark() {
+  const target = markTarget.value
+  const attended = markAttended.value
+  const reason = markReason.value.trim()
+  if (!target || attended === null || !reason || markBusy.value) return
+  markBusy.value = true
+  markError.value = ''
+  try {
+    await markAttendance(target.id, attended, reason)
+    toast.success(`已將${target.memberName}補點為${attended ? '已到' : '未到'}`)
+    markTarget.value = null
+    const row = rows.value.find(item => item.id === target.id)
+    if (row) {
+      Object.assign(row, { status: attended ? 'COMPLETED' : 'NO_SHOW', attendanceMethod: 'MANUAL',
+        countDeducted: attended || row.deductNoShow, attendanceCorrected: row.status !== 'BOOKED' })
+    }
+    load()
+  } catch (e) {
+    markError.value = (e as { data?: { error?: string } }).data?.error || (e instanceof Error ? e.message : '補點名失敗')
+  } finally {
+    markBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -200,7 +244,7 @@ async function confirmCancel() {
             <td data-label="教練">{{ row.coachName }}</td>
             <td data-label="會員">{{ row.memberName }}</td>
             <td class="session-status">{{ labels[row.status] }}<span v-if="row.attendanceMethod" class="badge method">{{ methods[row.attendanceMethod] }}</span><span v-else-if="row.status === 'COMPLETED' || row.status === 'NO_SHOW'" class="badge method">未記錄</span><small v-if="row.cancelReason">（{{ row.cancelReason }}）</small></td>
-            <td v-if="isManager" class="actions"><button v-if="row.status === 'BOOKED'" class="btn btn-secondary" @click="openCancelModal(row)">取消預約</button><button v-if="row.hasSignature" class="btn btn-secondary" @click="openSignature(row)">查看簽名</button></td>
+            <td v-if="isManager" class="actions"><button v-if="canMark(row)" class="btn btn-secondary" @click="openMarkModal(row)">補點名</button><button v-if="row.status === 'BOOKED'" class="btn btn-secondary" @click="openCancelModal(row)">取消預約</button><button v-if="row.hasSignature" class="btn btn-secondary" @click="openSignature(row)">查看簽名</button></td>
           </tr>
         </tbody>
       </table>
@@ -220,6 +264,32 @@ async function confirmCancel() {
         <p v-else-if="signatureError" role="alert" class="cancel-error">{{ signatureError }} <button class="btn btn-secondary" @click="openSignature(signedLesson)">重試</button></p>
         <p v-else role="status">載入中…</p>
       </div>
+    </AppModal>
+
+    <AppModal
+      :model-value="!!markTarget"
+      title="補點名"
+      max-width="md"
+      @update:model-value="v => { if (!v && !markBusy) markTarget = null }"
+    >
+      <form v-if="markTarget" class="cancel-modal-body" @submit.prevent="confirmMark">
+        <p>{{ markTarget.memberName }} · {{ markTarget.sessionDate }} {{ markTarget.startTime.slice(0, 5) }} · {{ markTarget.coachName }}</p>
+        <div v-if="markTarget.status === 'BOOKED'" class="cancel-radios" role="radiogroup" aria-label="點名結果">
+          <label><input v-model="markAttended" name="mark-attended" type="radio" :value="true" :disabled="markBusy"> 已到</label>
+          <label><input v-model="markAttended" name="mark-attended" type="radio" :value="false" :disabled="markBusy"> 未到</label>
+        </div>
+        <p v-else>由「{{ labels[markTarget.status] }}」更正為「{{ markAttended ? '已到' : '未到' }}」。教練課點名只能更正一次。</p>
+        <p aria-live="polite">{{ markCharge }}<template v-if="markTarget.groupCount > 1">只補點這位學員，同堂其他人不變。</template></p>
+        <label class="cancel-reason">
+          補點原因
+          <input v-model="markReason" type="text" class="input" maxlength="500" required :disabled="markBusy" placeholder="例如：教練忘記點名">
+        </label>
+        <p v-if="markError" role="alert" class="cancel-error">{{ markError }}</p>
+        <div class="cancel-actions">
+          <button type="button" class="btn btn-secondary" :disabled="markBusy" @click="markTarget = null">返回</button>
+          <button type="submit" class="btn btn-primary" :disabled="markBusy || markAttended === null || !markReason.trim()">{{ markBusy ? '處理中…' : '確認補點' }}</button>
+        </div>
+      </form>
     </AppModal>
 
     <AppModal
@@ -292,6 +362,7 @@ th, td { padding: .75rem 1rem; text-align: start; }
 td { overflow-wrap: anywhere; }
 .lesson-labels { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .375rem; font-variant-numeric: tabular-nums; }
 .method { margin-inline-start: .5rem; }
+.actions .btn { margin: .25rem .5rem .25rem 0; }
 .signature { display: grid; gap: 1rem; }
 .signature p { margin: 0; overflow-wrap: anywhere; }
 .signature__ink { height: 200px; stroke-width: 4; }
@@ -315,7 +386,7 @@ td { overflow-wrap: anywhere; }
   td[data-label]::before { content: attr(data-label); display: block; font-size: var(--fs-caption); color: var(--color-text-secondary); }
   .session-status { grid-column: 1 / -1; align-self: center; }
   tr:has(button) .session-status { grid-column: 1; }
-  .actions { grid-column: 2 / -1; text-align: end; }
-  .actions .btn { min-height: 44px; }
+  .actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+  .actions .btn { min-height: 44px; margin: 0; }
 }
 </style>

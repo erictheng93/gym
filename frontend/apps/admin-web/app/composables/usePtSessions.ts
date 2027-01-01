@@ -16,6 +16,10 @@ export interface StaffPtSession {
   cancelReason: string | null
   attendanceMethod: 'QR' | 'MANUAL' | 'SIGNATURE' | null
   hasSignature: boolean
+  countDeducted: boolean
+  attendanceCorrected: boolean
+  /** The gym's setting: whether a no-show is charged. */
+  deductNoShow: boolean
 }
 
 export interface PtSignature {
@@ -36,6 +40,8 @@ export function usePtSessions() {
     list: (params: { from: string; to: string; branchId: string; status: string; page: number }) =>
       apiFetch<StaffPtSession[]>('/pt-sessions', { params }),
     signature: (id: string) => apiFetch<PtSignature>(`/pt-sessions/${id}/signature`),
+    markAttendance: (id: string, attended: boolean, reason: string) =>
+      apiFetch<{ id: string; status: StaffPtSession['status'] }>(`/pt-sessions/${id}/attendance`, { method: 'POST', body: { attended, reason } }),
     cancel: (id: string, options?: CancelPtOptions) =>
       apiFetch<{ dates: string[]; affected: number }>(`/pt-sessions/${id}/cancel`, {
         method: 'POST',

@@ -93,7 +93,7 @@ export async function logLateRefund(tx: DbTransaction, contract: { id: string; b
     startDate: today, endDate: today, daysAffected: 0, reason: `期限後例外退款 NT$ ${amount.toFixed(2)}：${lateReason}`, createdByEmployee: employeeId });
 }
 
-export const UNMARKED_LESSON_ERROR = '合約有已開課但未點名的課，請先完成點名，逾時未點名的會由系統標為未到';
+export const UNMARKED_LESSON_ERROR = '合約有已開課但未點名的課，請先完成點名（教練課可由店長在「教練課」頁補點名），逾時未點名的會由系統標為未到';
 /**
  * A lesson that has started and still waits for roll call: ending the contract now would count it as unused.
  * The closing jobs settle whatever is left when the roll-call window ends, so this cannot hold a contract for good.

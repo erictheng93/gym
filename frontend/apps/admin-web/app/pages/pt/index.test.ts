@@ -348,3 +348,68 @@ it('keeps the list while reloading after a cancel, and when that reload fails', 
   expect(page.get('tbody tr').text()).toContain('陳學員')
   page.unmount()
 })
+
+const past = { id: '1', sessionDate: '2020-02-01', startTime: '12:00', endTime: '13:00', memberName: '陳學員', coachName: '林教練',
+  groupCount: 1, attendanceMethod: null, countDeducted: false, attendanceCorrected: false, deductNoShow: false }
+
+async function markPage(rows: object[], markAttendance = vi.fn(), role = 'manager') {
+  vi.stubGlobal('definePageMeta', vi.fn())
+  vi.stubGlobal('useAuth', () => ({ user: ref({ role }) }))
+  vi.stubGlobal('useBranches', () => ({ branches: ref([]), fetchBranches: vi.fn() }))
+  vi.stubGlobal('useToast', () => ({ success: vi.fn(), error: vi.fn() }))
+  const list = vi.fn().mockResolvedValueOnce({ data: rows, pagination: { totalPages: 1 } }).mockReturnValue(new Promise(() => {}))
+  vi.stubGlobal('usePtSessions', () => ({ list, cancel: vi.fn(), markAttendance }))
+  const page = mount(Page, mountOptions)
+  await flushPromises()
+  return page
+}
+const markButtons = (page: Awaited<ReturnType<typeof markPage>>) => page.findAll('tbody button').filter(b => b.text() === '補點名')
+
+it('offers roll call only for started lessons that can still change, and only to managers', async () => {
+  const rows = [{ ...past, id: 'a', status: 'BOOKED' }, { ...past, id: 'b', status: 'NO_SHOW' }, { ...past, id: 'c', status: 'COMPLETED' },
+    { ...past, id: 'd', status: 'CANCELLED' }, { ...past, id: 'e', status: 'COMPLETED', attendanceCorrected: true },
+    { ...past, id: 'f', status: 'BOOKED', sessionDate: '2099-01-01' }]
+  const page = await markPage(rows)
+  expect(page.findAll('tbody tr').map(row => row.text().includes('補點名'))).toEqual([true, true, true, false, false, false])
+  page.unmount()
+  const desk = await markPage(rows, vi.fn(), 'staff')
+  expect(markButtons(desk)).toHaveLength(0)
+  desk.unmount()
+})
+
+it('marks a lesson nobody marked, after a choice and a reason, and shows a refusal in the dialog', async () => {
+  const refused = '教練 2020-02 的薪資單已核准，無法更改點名；請先由管理員還原薪資核准'
+  const markAttendance = vi.fn().mockRejectedValueOnce({ data: { error: refused } }).mockResolvedValue({ data: {} })
+  const page = await markPage([{ ...past, status: 'BOOKED' }], markAttendance)
+  await markButtons(page)[0]!.trigger('click')
+  const modal = page.get('[data-testid="cancel-modal"]')
+  const confirm = modal.get<HTMLButtonElement>('button[type="submit"]')
+  await modal.get('input[type="text"]').setValue(' 教練忘記點名 ')
+  expect(confirm.element.disabled).toBe(true)
+  await modal.findAll('input[type="radio"]')[0]!.setValue()
+  expect(modal.text()).toContain('會扣 1 堂')
+  expect(confirm.element.disabled).toBe(false)
+  await modal.get('form').trigger('submit')
+  await flushPromises()
+  expect(markAttendance).toHaveBeenLastCalledWith('1', true, '教練忘記點名')
+  expect(modal.get('[role="alert"]').text()).toBe(refused)
+  await modal.get('form').trigger('submit')
+  await flushPromises()
+  expect(page.find('[data-testid="cancel-modal"]').exists()).toBe(false)
+  expect(page.get('.session-status').text()).toContain('已到')
+  page.unmount()
+})
+
+it.each([
+  ['NO_SHOW', false, false, '更正為「已到」', '會扣 1 堂'],
+  ['NO_SHOW', true, true, '更正為「已到」', '不會再扣'],
+  ['COMPLETED', true, false, '更正為「未到」', '會退回已扣的 1 堂'],
+  ['COMPLETED', true, true, '更正為「未到」', '不會再扣']
+])('says what correcting a %s lesson does to the pack (charged %s, no-shows charged %s)', async (status, countDeducted, deductNoShow, change, charge) => {
+  const page = await markPage([{ ...past, status, countDeducted, deductNoShow }])
+  await markButtons(page)[0]!.trigger('click')
+  const text = page.get('[data-testid="cancel-modal"]').text()
+  expect(text).toContain(change)
+  expect(text).toContain(charge)
+  page.unmount()
+})

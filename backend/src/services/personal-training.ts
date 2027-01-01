@@ -10,6 +10,7 @@ import { isCoachJobTitle } from './coach-jwt.js';
 import { reopenRefundedPack } from './contract-deadline.js';
 import type { DbTransaction } from './contract-payment.js';
 import { lessonValue } from './lesson-value.js';
+import { attendancePayrollError } from './payroll-base.js';
 import { encryptField } from './personal-data.js';
 import { readSystemSettings } from './system-settings.js';
 
@@ -580,7 +581,7 @@ export async function cancelPtSessions(tx: DbTransaction, sessionId: string, inp
 }
 
 export async function recordAttendance(tx: DbTransaction, session: Session, attended: boolean, deductNoShow: boolean, now: Date,
-  coachId?: string, method?: 'QR' | 'MANUAL' | 'SIGNATURE', reason?: string) {
+  employeeId?: string, method?: 'QR' | 'MANUAL' | 'SIGNATURE', reason?: string, byManager = false) {
   const status = attended ? 'COMPLETED' : 'NO_SHOW';
   if (session.status === status) return { ok: true as const, session };
   if (session.status === 'CANCELLED' || session.attendanceCorrectedAt) return failure(400, 'INVALID_STATUS', '此預約無法再更改點名');
@@ -588,11 +589,19 @@ export async function recordAttendance(tx: DbTransaction, session: Session, atte
   if (correction && !reason) return failure(400, 'REASON_REQUIRED', '更正點名請填寫原因');
   const charge = attended || deductNoShow;
   const owner = and(eq(contracts.id, session.contractId), eq(contracts.memberId, session.memberId), eq(contracts.tenantId, session.tenantId));
+  // Always lesson, contract, payslip: paying commission also takes the contract before the payroll month.
+  const [contract] = await tx.select({ remaining: contracts.remainingCounts, status: contracts.status,
+    start: contracts.startDate }).from(contracts).where(owner).for('no key update', { of: contracts });
+  if (byManager && contract?.status === 'CANCELLED') {
+    return failure(409, 'CONTRACT_CANCELLED', '合約已取消，無法補點名；確定要補點，請先在操作紀錄還原取消或退款');
+  }
+  if (correction || byManager) {
+    const closed = await attendancePayrollError(tx, session.coachId, session.sessionDate);
+    if (closed) return failure(409, 'PAYROLL_CLOSED', closed);
+  }
   if (session.countDeducted !== charge) {
     // A lesson actually taken is charged even if the contract was paused or ended after booking; a no-show charge needs a contract
     // started by the lesson date that is still ACTIVE or expired after the lesson (decision 54, as group attendance).
-    const [contract] = await tx.select({ remaining: contracts.remainingCounts, status: contracts.status,
-      start: contracts.startDate }).from(contracts).where(owner).for('no key update', { of: contracts });
     if (!contract || contract.remaining === null || contract.status === 'TRANSFERRED' || (charge && ((!attended
       && ((contract.status !== 'ACTIVE' && !(contract.status === 'EXPIRED' && session.sessionDate < localToday(now)))
         || contract.start > session.sessionDate))
@@ -604,14 +613,11 @@ export async function recordAttendance(tx: DbTransaction, session: Session, atte
     const logReason = charge ? (attended ? '教練課點名' : '教練課未到扣堂') : '教練課點名更正';
     await tx.insert(contractLogs).values({ contractId: session.contractId, tenantId: session.tenantId, branchId: session.branchId,
       startDate: session.sessionDate, endDate: session.sessionDate, daysAffected: 1, logType: charge ? 'CLASS_USED' : 'CLASS_REFUND',
-      reason: `${logReason} - ${session.id}`, createdByEmployee: coachId });
-  } else if (attended) {
-    // An already charged no-show: lessonValue still needs the contract lock.
-    await tx.select({ id: contracts.id }).from(contracts).where(owner).for('no key update');
+      reason: `${logReason} - ${session.id}`, createdByEmployee: employeeId });
   }
   const recognizedAmount = attended ? (await lessonValue(tx, session.contractId))?.amount ?? null : null;
   const [updated] = await tx.update(ptSessions).set({ status, countDeducted: charge, attendedAt: attended ? now : null,
-    recognizedAmount, attendanceCorrectedAt: correction ? now : null, attendanceCorrectionReason: correction ? reason : null,
+    recognizedAmount, attendanceCorrectedAt: correction ? now : null, attendanceCorrectionReason: correction || byManager ? reason : null,
     attendanceMethod: method ?? null, updatedAt: now })
     .where(eq(ptSessions.id, session.id)).returning();
   return { ok: true as const, session: updated! };
@@ -629,6 +635,17 @@ export async function markPtAttendance(tx: DbTransaction, sessionId: string, inp
   const now = input.now ?? new Date();
   if (attendanceClosed(row, now)) return failure(400, 'ATTENDANCE_CLOSED', '目前不在點名開放時間內');
   return recordAttendance(tx, row.session, input.attended, readSystemSettings(row.settings).bookingSettings.deductNoShow, now, input.coachId, 'MANUAL', input.reason);
+}
+
+/** Decision 135: a manager marks for the coach, any time after the lesson starts. The reason is kept without using up the one correction. */
+export async function staffMarkPtAttendance(tx: DbTransaction, sessionId: string, input: {
+  tenantId: string; branchIds: string[]; attended: boolean; reason: string; employeeId?: string; now?: Date }) {
+  const row = await lockedSession(tx, sessionId);
+  if (!row || row.session.tenantId !== input.tenantId || !input.branchIds.includes(row.session.branchId)) return missingSession();
+  const now = input.now ?? new Date();
+  if (now.getTime() < localTime(row.session.sessionDate, row.session.startTime)) return failure(400, 'ATTENDANCE_CLOSED', '課程尚未開始，無法補點名');
+  return recordAttendance(tx, row.session, input.attended, readSystemSettings(row.settings).bookingSettings.deductNoShow, now,
+    input.employeeId, 'MANUAL', input.reason, true);
 }
 
 /** The member proves being there, by scanning or by signing. A lesson already attended stays as it was first recorded. */
