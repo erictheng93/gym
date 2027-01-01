@@ -111,7 +111,7 @@ it.each([['class pack', {}], ['membership', { planId: TEST_PLAN_ID, remainingCou
     const blocked = async () => {
       for (const response of [await cancel(id), await cancel(id, 3000), await refund(id, 9000)]) {
         expect(response.status).toBe(409);
-        expect((await response.json()).error).toContain('請先完成點名，逾時未點名的會由系統標為未到');
+        expect((await response.json()).error).toContain('請先完成點名（教練課可由店長在「教練課」頁補點名），逾時未點名的會由系統標為未到');
       }
       expect(await one(id)).toMatchObject({ status: 'ACTIVE' });
     };

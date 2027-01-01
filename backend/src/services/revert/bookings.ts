@@ -1,12 +1,13 @@
 import { and, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
 import { bookings, checkIns, classes, classSchedules, classSessions, contracts, employees, members, membershipPlans,
-  notifications, ptSessions, salaryRecords } from '../../db/index.js';
+  notifications, ptSessions } from '../../db/index.js';
 import { staffMayAccess } from '../../middleware/staff-permissions.js';
 import { validInstructor, availableInstructor, cancelBooking, changeSessionInstructor, createBookingIn, lockBookingContracts,
   markBookingAttendance, refundBookingDeduction } from '../booking.js';
 import { lockCoach } from '../branch-memberships.js';
 import { lockMemberBookings, reservedClassCounts } from '../booking-reservations.js';
 import { bookPtSession, cancelPtSession, lockedSession, notifyPtGroup, recordAttendance } from '../personal-training.js';
+import { attendancePayrollError } from '../payroll-base.js';
 import { readSystemSettings } from '../system-settings.js';
 import { assertUnchanged, blocked, netChanges, RevertError, type Change, type RevertContext, type RevertFlow, type RevertFlows } from './core.js';
 import { restoreRows } from './rows.js';
@@ -93,14 +94,6 @@ async function assertContractKept(ctx: RevertContext, contractId: string | null)
   if (contract?.status === 'TRANSFERRED') blocked('原合約已轉讓，無法更改點名');
 }
 
-async function assertPayrollOpen(ctx: RevertContext, coachId: string | null, date: string) {
-  if (!coachId) return;
-  const period = date.slice(0, 7);
-  const slips = await ctx.tx.select({ status: salaryRecords.status }).from(salaryRecords)
-    .where(and(eq(salaryRecords.employeeId, coachId), eq(salaryRecords.period, period))).for('share');
-  if (slips.some(slip => slip.status === 'APPROVED' || slip.status === 'PAID')) blocked(`教練 ${period} 的薪資單已核准，無法更改點名`);
-}
-
 const summarize = (lines: string[]) => lines.length > 3 ? [...lines.slice(0, 3), `另有 ${lines.length - 3} 筆點名一併還原`] : lines;
 
 /** Group attendance by staff, coach, member QR or the closing job: every mark of the operation, or none. */
@@ -126,7 +119,8 @@ const undoAttendance: RevertFlow = { async run(ctx) {
       await assertUnchanged(of(ctx, id), 'bookings');
       if (session!.sessionStatus === 'CANCELLED') blocked('課堂已取消，無法更改點名');
       await assertContractKept(ctx, booking!.contractId);
-      await assertPayrollOpen(ctx, session!.instructorId, session!.sessionDate);
+      const closed = session!.instructorId && await attendancePayrollError(ctx.tx, session!.instructorId, session!.sessionDate);
+      if (closed) blocked(closed);
       const prior = before.booking_status as string;
       const previous = {
         ...'attended_at' in before && { attendedAt: before.attended_at ? new Date(before.attended_at as string) : null },
@@ -194,7 +188,6 @@ const undoPtAttendance: RevertFlow = { async run(ctx) {
     if (row.session.attendanceCorrectedAt) blocked(`${label}：教練課點名只能更正一次，這堂已更正過`);
     await assertUnchanged(of(ctx, id), 'pt_sessions');
     await assertContractKept(ctx, row.session.contractId);
-    await assertPayrollOpen(ctx, row.session.coachId, row.session.sessionDate);
     const attended = after.status !== 'COMPLETED';
     const result = await recordAttendance(ctx.tx, row.session, attended, readSystemSettings(row.settings).bookingSettings.deductNoShow,
       new Date(), ctx.user.employeeId ?? undefined, 'MANUAL', REVERT_REASON);
@@ -465,6 +458,7 @@ export const bookingFlows: RevertFlows = {
   'POST /api/pt-sessions/:id/cancel': undoPtCancellation,
   'POST /api/member/pt/sessions/:id/cancel': undoPtCancellation,
   'POST /api/coach/pt/sessions/:id/cancel': undoPtCancellation,
+  'POST /api/pt-sessions/:id/attendance': undoPtAttendance,
   'POST /api/coach/pt/sessions/:id/attendance': undoPtAttendance,
   'POST /api/coach/pt/sessions/:id/signature': undoPtAttendance,
   'POST /api/member/pt/attend': undoPtAttendance,

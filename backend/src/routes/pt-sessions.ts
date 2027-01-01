@@ -6,7 +6,7 @@ import { requireAuth, requireRole, requireTenant, type AuthVariables, type Tenan
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { recordAuditEvent } from '../services/audit-context.js';
 import { decryptField } from '../services/personal-data.js';
-import { cancelPtSessions, ptGroupCount } from '../services/personal-training.js';
+import { cancelPtSessions, ptGroupCount, staffMarkPtAttendance } from '../services/personal-training.js';
 import { runPreviewable } from '../services/preview.js';
 import { zValidator } from '../utils/member-validator.js';
 
@@ -83,6 +83,17 @@ app.post('/:id/cancel', requireRole('admin', 'manager'), zValidator('param', z.o
     }));
     if (!result.ok) return c.json({ success: false, error: result.error, code: result.code }, result.status);
     return c.json({ success: true, data: { ...result.session, dates: [...new Set(result.sessions.map(s => s.sessionDate))], affected: result.sessions.length } });
+  });
+
+const attendanceBody = z.object({ attended: z.boolean(), reason: z.string().trim().min(1, '請填寫補點原因').max(500) });
+
+app.post('/:id/attendance', requireRole('admin', 'manager'), zValidator('param', z.object({ id: z.uuid() })),
+  zValidator('json', attendanceBody), async c => {
+    const branchIds = await getStaffBranchIds(c);
+    const result = await db.transaction(tx => staffMarkPtAttendance(tx, c.req.valid('param').id, {
+      ...c.req.valid('json'), tenantId: c.get('tenantId')!, branchIds, employeeId: c.get('user')!.employeeId ?? undefined }));
+    if (!result.ok) return c.json({ success: false, error: result.error, code: result.code }, result.status);
+    return c.json({ success: true, data: { id: result.session.id, status: result.session.status } });
   });
 
 export default app;

@@ -16,6 +16,17 @@ export async function closedPayrollMonth(tx: DbTransaction, employeeId: string, 
 
 export const closedPayrollError = (period: string) => `${period} 的薪資單已核准或發放，請先還原該月的薪資核准再處理`;
 
+/** Decision 135: why the roll call of a coach's lesson can no longer be changed, or nothing. Take it after the contract lock. */
+export async function attendancePayrollError(tx: DbTransaction, coachId: string, date: string) {
+  const period = await closedPayrollMonth(tx, coachId, date);
+  if (!period) return;
+  const [slip] = await tx.select({ status: salaryRecords.status }).from(salaryRecords)
+    .where(and(eq(salaryRecords.employeeId, coachId), eq(salaryRecords.period, period)));
+  return slip!.status === 'PAID'
+    ? `教練 ${period} 的薪資單已發放，無法更改點名；請先由管理員還原薪資發放，再還原薪資核准`
+    : `教練 ${period} 的薪資單已核准，無法更改點名；請先由管理員還原薪資核准`;
+}
+
 // resign_date when HR filled it in, otherwise the day the status became RESIGNED
 export const resignedOn = sql`coalesce(employees.resign_date, (select (a.created_at at time zone 'Asia/Taipei')::date from audit_logs a
   where a.resource_type='employees' and a.resource_id=employees.id and a.new_values->>'status'='RESIGNED'
