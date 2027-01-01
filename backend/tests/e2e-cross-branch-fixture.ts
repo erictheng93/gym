@@ -11,7 +11,7 @@ function currentHour() {
   return { sessionDate: localToday(now), startTime: hour + ':00', endTime: (Number(hour) + 1) + ':00' };
 }
 
-export async function createCrossBranchFixture(seedEmail: string, withPartner = false) {
+export async function createCrossBranchFixture(seedEmail: string, withPartner = false, memberName = '方小安') {
   const key = randomUUID().slice(0, 8);
   const today = localToday();
   const tomorrow = addDays(today, 1);
@@ -47,7 +47,7 @@ export async function createCrossBranchFixture(seedEmail: string, withPartner = 
         paymentStatus: 'PAID', soldCounts: 5, remainingCounts: 5 }).returning();
       return { memberId, contractId: pass!.id, phone: student!.phone, email, password, fullName };
     }
-    const lead = await enroll('M' + key, '方小安', member.email);
+    const lead = await enroll('M' + key, memberName, member.email);
     const partner = withPartner ? await enroll('N' + key, '林小晴', 'partner-' + key + '@example.test') : null;
     return { tenantId, homeBranchId: branchId, branch, coachId, memberId: lead.memberId, userId: user.id, planId: plan.id, contractId: lead.contractId, partner };
   });

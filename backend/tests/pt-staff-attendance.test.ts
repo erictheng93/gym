@@ -117,6 +117,15 @@ it('charges a no-show as the gym’s setting says', async () => {
   expect(await left()).toBe(2);
 });
 
+it('lists what the dialog needs to say how many lessons it charges', async () => {
+  const id = await noShow();
+  const listed = async () => (await (await api.get(`/api/pt-sessions?from=${day}&to=${day}`)).json()).data[0];
+  expect(await listed()).toMatchObject({ id, countDeducted: false, attendanceCorrected: false, deductNoShow: false });
+  await db.update(tenants).set({ settings: { system: { bookingSettings: { deductNoShow: true } } } }).where(eq(tenants.id, tenantId));
+  expect((await mark(id)).status).toBe(200);
+  expect(await listed()).toMatchObject({ status: 'COMPLETED', countDeducted: true, attendanceCorrected: true, deductNoShow: true });
+});
+
 it('refuses a lesson not started, cancelled or without a reason, changing nothing', async () => {
   const future = await lesson({ sessionDate: addDays(today, 1) });
   expect(await mark(future)).toMatchObject({ status: 400, body: { code: 'ATTENDANCE_CLOSED', error: '課程尚未開始，無法補點名' } });

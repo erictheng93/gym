@@ -1,13 +1,14 @@
 import { Hono } from 'hono';
 import { and, count, desc, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { branches, contracts, db, employees, members, membershipPlans, PT_STATUS, ptSessions, ptSessionSignatures } from '../db/index.js';
+import { branches, contracts, db, employees, members, membershipPlans, PT_STATUS, ptSessions, ptSessionSignatures, tenants } from '../db/index.js';
 import { requireAuth, requireRole, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { recordAuditEvent } from '../services/audit-context.js';
 import { decryptField } from '../services/personal-data.js';
 import { cancelPtSessions, ptGroupCount, staffMarkPtAttendance } from '../services/personal-training.js';
 import { runPreviewable } from '../services/preview.js';
+import { readSystemSettings } from '../services/system-settings.js';
 import { zValidator } from '../utils/member-validator.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -27,11 +28,12 @@ app.get('/', zValidator('query', filters), async c => {
     q.branchId ? eq(ptSessions.branchId, q.branchId) : undefined, q.coachId ? eq(ptSessions.coachId, q.coachId) : undefined,
     q.memberId ? eq(ptSessions.memberId, q.memberId) : undefined, q.status ? eq(ptSessions.status, q.status) : undefined,
     q.from ? gte(ptSessions.sessionDate, q.from) : undefined, q.to ? lte(ptSessions.sessionDate, q.to) : undefined);
-  const [rows, totals] = await Promise.all([
+  const [rows, totals, [tenant]] = await Promise.all([
     db.select({ id: ptSessions.id, sessionDate: ptSessions.sessionDate, startTime: ptSessions.startTime,
       groupId: ptSessions.groupId, groupSize: ptSessions.groupSize, groupCount: ptGroupCount, planGroupSize: membershipPlans.groupSize,
       endTime: ptSessions.endTime, status: ptSessions.status, coachName: employees.fullName,
       memberName: members.fullName, branchName: branches.name, cancelReason: ptSessions.cancelReason, attendanceMethod: ptSessions.attendanceMethod,
+      countDeducted: ptSessions.countDeducted, attendanceCorrected: sql<boolean>`${isNotNull(ptSessions.attendanceCorrectedAt)}`,
       hasSignature: sql<boolean>`${isNotNull(ptSessionSignatures.id)}` })
       .from(ptSessions).innerJoin(employees, eq(employees.id, ptSessions.coachId))
       .innerJoin(contracts, eq(contracts.id, ptSessions.contractId))
@@ -41,9 +43,11 @@ app.get('/', zValidator('query', filters), async c => {
       .where(scope).orderBy(desc(ptSessions.sessionDate), ptSessions.startTime, ptSessions.id)
       .limit(q.limit).offset((q.page - 1) * q.limit),
     db.select({ total: count() }).from(ptSessions).where(scope),
+    db.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, c.get('tenantId')!)),
   ]);
   const total = totals[0]!.total;
-  return c.json({ success: true, data: rows, pagination: { page: q.page, limit: q.limit, total, totalPages: Math.ceil(total / q.limit) } });
+  const { deductNoShow } = readSystemSettings(tenant!.settings).bookingSettings;
+  return c.json({ success: true, data: rows.map(row => ({ ...row, deductNoShow })), pagination: { page: q.page, limit: q.limit, total, totalPages: Math.ceil(total / q.limit) } });
 });
 
 app.get('/:id/signature', requireRole('admin', 'manager'), zValidator('param', z.object({ id: z.uuid() })), async c => {
