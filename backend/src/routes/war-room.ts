@@ -84,6 +84,20 @@ const sumAmountIn = (start: string, end: string) =>
 const countIn = (column: AnyColumn, start: string, end: string) =>
   sql<number>`count(*) filter (where ${timestampInDays(column, start, end)})`;
 
+// When a contract ended (decision 137), for queries that join its plan: a membership on its end date,
+// a class pack on the day its last lesson was used, or its end date when no lesson is on record.
+const contractEnd = sql`case when ${membershipPlans.planType} = 'COUNT_BASED' then coalesce(greatest(
+    (select max(pt.session_date) from pt_sessions pt where pt.contract_id = ${contracts.id} and pt.count_deducted),
+    (select max(cs.session_date) from bookings b join class_sessions cs on cs.id = b.session_id
+      where b.contract_id = ${contracts.id} and b.count_deducted)
+  ), ${contracts.endDate}) else ${contracts.endDate} end`;
+
+const endedIn = (start: string, end: string) => and(
+  sql`(${membershipPlans.planType} <> 'COUNT_BASED' or coalesce(${contracts.remainingCounts}, 0) <= 0)`,
+  sql`${contracts.status} not in ('DRAFT', 'CANCELLED', 'TRANSFERRED')`,
+  dateInDays(contractEnd, start, end),
+);
+
 // Contract renewal: of the contracts that ended in the window (up to today),
 // the share whose member already has a later contract.
 async function renewalRate(branchList: TenantBranchInfo[], window: ReportWindow, today: string): Promise<number> {
@@ -91,39 +105,34 @@ async function renewalRate(branchList: TenantBranchInfo[], window: ReportWindow,
   const [row] = await db
     .select({
       ended: count(),
-      // Outer columns spelled out: drizzle leaves them unqualified in a
-      // single-table select, where they would bind to the subquery's alias.
       renewed: sql<number>`count(*) filter (where exists (
         select 1 from contracts later
-        where later.member_id = "contracts"."member_id"
-          and later.id <> "contracts"."id"
-          and later.start_date > "contracts"."start_date"
+        where later.member_id = ${contracts.memberId}
+          and later.id <> ${contracts.id}
+          and later.start_date > ${contracts.startDate}
           and later.status not in ('DRAFT', 'CANCELLED')
       ))`,
     })
-    .from(contracts)
-    .where(and(
-      inBranches(contracts.branchId, branchList),
-      dateInDays(contracts.endDate, window.start, end),
-      sql`${contracts.status} not in ('DRAFT', 'CANCELLED', 'TRANSFERRED')`,
-    ));
+    .from(contracts).innerJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
+    .where(and(inBranches(contracts.branchId, branchList), endedIn(window.start, end)));
   return percentage(num(row?.renewed), num(row?.ended));
 }
 
-// Churn: members whose contract expired in the window and who hold no active
-// or paused contract now.
+// Churn: members whose contract ended in the window and who hold no active or paused
+// contract now (that includes the ended one, until the expiry job closes it). A used-up pack
+// stays active until its refund deadline, but holds nobody.
 async function churnedMembers(branchList: TenantBranchInfo[], window: ReportWindow): Promise<number> {
   const [row] = await db
     .select({ churned: sql<number>`count(distinct ${contracts.memberId})` })
-    .from(contracts)
+    .from(contracts).innerJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
     .where(and(
       inBranches(contracts.branchId, branchList),
-      eq(contracts.status, 'EXPIRED'),
-      dateInDays(contracts.endDate, window.start, window.end),
+      endedIn(window.start, window.end),
       sql`not exists (
-        select 1 from contracts current_contract
-        where current_contract.member_id = "contracts"."member_id"
-          and current_contract.status in ('ACTIVE', 'PAUSED')
+        select 1 from contracts held join membership_plans held_plan on held_plan.id = held.plan_id
+        where held.member_id = ${contracts.memberId}
+          and (held.status = 'PAUSED' or (held.status = 'ACTIVE'
+            and (held_plan.type <> 'COUNT_BASED' or held.remaining_counts > 0)))
       )`,
     ));
   return num(row?.churned);
